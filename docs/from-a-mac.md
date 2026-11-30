@@ -75,3 +75,29 @@ Mac 只是"一扇窗"。窗口关了，屋里照常。
 | 进去后中文/宽字符错行 | 终端宽度和远端不一致 | `stty size` 对照，或 `tmux resize-window -A` |
 | 会话列表里没有那台 | 配置里 `sessions` 没写 `node:` | 写 `node: n188`，或 `pp new --node n188 … --save` |
 | 节点重启后会话没回来 | 节点没开 timer | 在节点上 `pp install --watch 300` |
+
+## Sending a file or an image to a session
+
+The agent runs on the other machine; the file is on this one. `pp` has three
+ways across, cheapest first.
+
+**1. A key in the terminal (no typing at all).** Configure `upload:` once — see
+[configuration](configuration.md) — then bind a key in iTerm2:
+
+`Settings → Keys → Key Bindings → +` · shortcut `⌘⇧V` · action **Run Coprocess** ·
+command `pp upload --clipboard --bare`
+
+Copy a file in Finder, press `⌘⇧V`, and the session's input line gets the URL.
+Nothing is pasted into the terminal, so the paste guard never fires. If the
+coprocess cannot find `pp`, use the absolute path (`which pp`).
+
+**2. One command.** `pp paste pp` — the file on the clipboard, the session
+named `pp`. Same result, one line typed.
+
+**3. Run the agent here.** `pp new pp-mac -C /Users/you/code --save` and
+`pp attach pp-mac`: pi then runs on the Mac, where pasting an image into the
+terminal works with no moving parts at all.
+
+Without `upload:` configured, `pp paste` still works but the session gets a
+`@path` on **its own** machine, which is only useful when both sides see the
+same filesystem.
