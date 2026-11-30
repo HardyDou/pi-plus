@@ -535,6 +535,7 @@ pp fleet                      所有机器上正在跑的会话（现查，不�
 pp sync                       把每台机器的会话拉进本地缓存（pp ls 读它，秒回）
 pp bind <name>                把会话钉在一个 pi 对话上（否则每次重启都是新对话）
 pp file <name> "<path>"       把文件送到会话所在的机器，并把那边的路径键入会话
+pp upload <file>              把文件传到配置里的图床，打印 URL
 pp paste <name>               把剪贴板里那个文件送过去（Finder 复制 → 一条命令 → 已送达）
 pp clip <name>                监听剪贴板：Finder 复制的文件自动传过去，并把 @远端路径 放回剪贴板
 pp tui --static               面板只在按键时重画（慢链路/ssh）

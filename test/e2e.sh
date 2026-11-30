@@ -1122,7 +1122,7 @@ check "up --drift leaves a hand-stopped one alone" 0 'stopped by hand' bash -c "
 check "status marks a hand-stopped session" 0 'off \(hand\)'      bash -c "cd $E2E && $ROOT/bin/pp.js -c $DRIFTCFG --socket $SOCK status"
 check "status says why it is off"      0 '"reason": "hand"'       bash -c "cd $E2E && $ROOT/bin/pp.js -c $DRIFTCFG --socket $SOCK status --json"
 check "doctor reports the scheduler"   1 'cron .*no jobs|no jobs'  bash -c "cd $E2E && $ROOT/bin/pp.js -c $DRIFTCFG --socket $SOCK doctor"
-check "status shows who is attached"  0 'CLIENT'                 bash -c "cd $E2E && (sleep 6 | script -q -c \"tmux -L $SOCK attach -t drift-b\" /dev/null >/dev/null 2>&1 &) ; sleep 2; $ROOT/bin/pp.js -c $DRIFTCFG --socket $SOCK status"
+check "status shows who is attached"  0 'CLIENT'                 bash -c "cd $E2E && (sleep 12 | script -q -c \"tmux -L $SOCK attach -t drift-b\" /dev/null >/dev/null 2>&1 &) ; for i in 1 2 3 4 5 6 7 8 9 10; do out=\$($ROOT/bin/pp.js -c $DRIFTCFG --socket $SOCK status); printf '%s' \"\$out\" | grep -q CLIENT && { printf '%s\\n' \"\$out\"; exit 0; }; sleep 1; done; printf '%s\\n' \"\$out\"; exit 1"
 check "status --json carries the client" 0 '"client"'           bash -c "cd $E2E && $ROOT/bin/pp.js -c $DRIFTCFG --socket $SOCK status --json"
 check "tui --once shows the drift" 0 'off · |unmanaged'          bash -c "cd $E2E && $ROOT/bin/pp.js -c $DRIFTCFG --socket $SOCK tui --once"
 check "ls counts what is up but unmanaged" 0 'unmanaged'     bash -c "cd $E2E && $ROOT/bin/pp.js -c $ADOPTCFG --socket $SOCK ls"
@@ -1302,6 +1302,27 @@ check "package declares the pi manifest" 0 'pp-tmux.js'         bash -c "cd $ROO
 check "extension exposes the seven commands" 0 '^7$'         bash -c "cd $ROOT && grep -c 'command(\"pp-' extensions/pp-tmux.js"
 check "extension records todos from pi events" 0 '^2$'        bash -c "cd $ROOT && grep -c 'agent_settled' extensions/pp-tmux.js"
 check "extension registers the todo tool" 0 '^1$'        bash -c "cd $ROOT && grep -c 'name: \"todo\"' extensions/pp-tmux.js"
+
+section "upload (a file host)"
+printf 'tiny' > "$E2E/tiny.png"
+cat > "$E2E/upload.yml" <<YML
+upload:
+  command: "echo https://img.example/\$(basename {file})"
+sessions:
+  - name: up-a
+    cwd: /tmp
+    agent: bash
+    restart: no
+YML
+check "upload needs a file"       2 'usage: pp upload'      bash -c "cd $E2E && $ROOT/bin/pp.js -c $E2E/upload.yml --socket $SOCK upload" -c "$E2E/upload.yml" --socket "$SOCK" upload
+check "upload prints the url"     0 '^https://img\.example/tiny\.png$' bash -c "cd $E2E && $ROOT/bin/pp.js -c $E2E/upload.yml --socket $SOCK upload $E2E/tiny.png"
+check "upload --json carries it"  0 '"url": "https://img'  bash -c "cd $E2E && $ROOT/bin/pp.js -c $E2E/upload.yml --socket $SOCK upload $E2E/tiny.png --json"
+"$ROOT/bin/pp.js" -c "$E2E/upload.yml" --socket "$SOCK" up up-a >/dev/null 2>&1 || true
+sleep 1
+check "a file goes as a link"     0 'uploaded tiny\.png'    bash -c "cd $E2E && $ROOT/bin/pp.js -c $E2E/upload.yml --socket $SOCK file up-a $E2E/tiny.png"
+sleep 1
+check "the session got the link"  0 '^[12]$' bash -c "tmux -L $SOCK capture-pane -p -t '=up-a:' | grep -c 'https://img.example/tiny.png'"
+"$ROOT/bin/pp.js" -c "$E2E/upload.yml" --socket "$SOCK" down up-a >/dev/null 2>&1 || true
 
 printf '\n==========================\nPASS %d  FAIL %d  SKIP %d\n' "$PASS" "$FAIL" "$SKIP"
 if [[ $SKIP -gt 0 ]]; then printf '(filtered by PP_E2E_ONLY=%s — not a full run)\n' "$PP_E2E_ONLY"; fi

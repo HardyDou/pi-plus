@@ -6,7 +6,7 @@ import { normalizeNodes, RESTART_POLICIES, yamlScalar } from "./nodes.js";
 
 const CONFIG_BASENAMES = ["pi-plus.yml", "pi-plus.yaml", "plus.yml", "plus.yaml"];
 
-const TOP_LEVEL_KEYS = new Set(["version", "tmux", "defaults", "nodes", "sessions", "sort"]);
+const TOP_LEVEL_KEYS = new Set(["version", "tmux", "defaults", "nodes", "sessions", "sort", "upload"]);
 const SESSION_KEYS = new Set([
   "name",
   "cwd",
@@ -425,6 +425,13 @@ export function normalizeConfig(raw, { configPath = "<config>" } = {}) {
     }
   }
 
+  // `upload:` names a file/image host once, so every way of sending a file
+  // (pp file, pp paste, dragging one into the panel) shares it.
+  const upload = raw.upload && typeof raw.upload === "object" && !Array.isArray(raw.upload) ? { ...raw.upload } : null;
+  if (raw.upload !== undefined && !upload) {
+    warnings.push(`${configPath}: upload must be a mapping (url/command/field/token/path)`);
+  }
+
   // `sort: name` lets a machine default to "related sessions next to each
   // other" without every command line saying so.
   const SORT_CHOICES = new Set(["config", "idle", "name", "role"]);
@@ -444,6 +451,7 @@ export function normalizeConfig(raw, { configPath = "<config>" } = {}) {
     sort,
     nodes,
     sessions,
+    upload,
     warnings,
   };
 }

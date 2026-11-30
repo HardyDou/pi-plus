@@ -496,6 +496,17 @@ api               n188     12s
 
 连不上的机器显示 `unreachable: <名>`，而不是"没有会话"。
 
+### pp upload "<文件>" [--json]
+
+把文件传到配置里的图床，打印 URL。配了 `upload:` 之后，`pp file` / `pp paste` / 面板拖拽 / 面板 `f` 都走同一条路。
+
+```bash
+pp upload ~/Desktop/shot.png
+# https://img.example/abc.png
+```
+
+`--json` 输出 `{file, url, bytes}`。没配 `upload:` 时退出 2，并提示去 `pp help upload`。
+
 ### pp clip [会话] [--interval <秒>]
 
 在 pi 会话里（不是面板里）拖一个文件进来，终端给的是 **Mac 上的路径**，而 pi 在 1.88 上，那个路径等于不存在。`pp clip` 补这个缺口：它盯着剪贴板，你在 Finder 里复制一个文件，它就把文件推到那台机器，并把剪贴板替换成 `@<那边的路径>`。

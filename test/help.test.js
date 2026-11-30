@@ -12,6 +12,7 @@ const CANONICAL = [
   "adopt",
   "bind",
   "file",
+  "upload",
   "clip",
   "rename",
   "fleet",

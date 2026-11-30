@@ -118,6 +118,7 @@ import {
   truncateWidth,
 } from "./tui.js";
 import { clipboardFile, dropLocal, dropRemote, FileError, pastedPath, writeClipboard } from "./files.js";
+import { uploadFile, uploadSettings } from "./upload.js";
 import { ageOf, listPiSessions } from "./pi-sessions.js";
 import { parseYaml } from "./yaml.js";
 
@@ -3981,7 +3982,26 @@ export function remoteTodos(dump, nodeName) {
  * means nothing on the machine the session runs on. This copies the file first
  * and then types the path that machine sees.
  */
-export async function sendFileToSession(config, options, session, file, { send = true } = {}) {
+export async function sendFileToSession(config, options, session, file, { send = true, upload = true } = {}) {
+  // A configured host beats copying: a URL works from any machine, and the agent
+  // can fetch it without knowing where the sender's disk is.
+  const host = upload && options.upload !== false ? uploadSettings(config) : null;
+  if (host) {
+    const shown = await uploadFile(file, host);
+    const kb = Math.max(1, Math.round(shown.bytes / 1024));
+    const lines = [`uploaded ${basename(file)} (${kb} KB) → ${shown.url}`];
+    if (!send) return { ok: true, url: shown.url, lines };
+    const tmux = makeTmux(config, options, session);
+    if (!tmux.sessionExists(session.tmuxName)) {
+      return { ok: false, url: shown.url, lines: [...lines, `${session.tmuxName} is not running — the link is ready: ${shown.url}`] };
+    }
+    const sent = await tmux.sendText(session.tmuxName, shown.url);
+    return {
+      ok: Boolean(sent.submitted),
+      url: shown.url,
+      lines: [...lines, sent.submitted ? `told ${session.tmuxName}: ${shown.url}` : `typed the link but Enter never took it — look: pp logs ${session.name}`],
+    };
+  }
   const node = nodeForSession(config, session);
   const tmux = makeTmux(config, options, session);
   const dropped = node ? dropRemote(node, session.tmuxName, file) : dropLocal(session.tmuxName, file);
@@ -4003,6 +4023,34 @@ export async function sendFileToSession(config, options, session, file, { send =
       sent.submitted ? `told ${session.tmuxName}: ${said}` : `typed the path but Enter never took it — look: pp logs ${session.name}`,
     ],
   };
+}
+
+/**
+ * `pp upload <file>` -- put a file on the configured host and print the URL.
+ */
+export async function cmdUpload(config, options, ui) {
+  const host = uploadSettings(config);
+  if (!host) {
+    ui.error("no upload host configured — add `upload:` to the config (see: pp help upload)");
+    process.exit(2);
+  }
+  const [file] = options.names ?? [];
+  if (!file) {
+    ui.error('usage: pp upload "<file>" [--json]');
+    process.exit(2);
+  }
+  try {
+    const shown = await uploadFile(file, host);
+    if (options.json) {
+      ui.out(JSON.stringify({ file: shown.file, url: shown.url, bytes: shown.bytes }, null, 2));
+      return;
+    }
+    ui.out(shown.url);
+    ui.out(ui.paint("dim", `${basename(file)} (${Math.max(1, Math.round(shown.bytes / 1024))} KB)`));
+  } catch (error) {
+    ui.error(error?.message ?? String(error));
+    process.exit(1);
+  }
 }
 
 /**
@@ -8046,6 +8094,11 @@ export async function runCommand(command, options) {
     case "watch": {
       const config = requireConfig(options, ui);
       return cmdClip(config, options, ui);
+    }
+    case "upload":
+    case "put": {
+      const config = requireConfig(options, ui);
+      return cmdUpload(config, options, ui);
     }
     case "file":
     case "drop": {
