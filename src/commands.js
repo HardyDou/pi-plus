@@ -3991,13 +3991,16 @@ export async function sendFileToSession(config, options, session, file, { send =
   if (!tmux.sessionExists(session.tmuxName)) {
     return { ok: false, path: dropped.path, lines: [`copied ${dropped.name} (${kb} KB) → ${where}`, `${session.tmuxName} is not running — the file waits at ${dropped.path}`] };
   }
-  const sent = await tmux.sendText(session.tmuxName, dropped.path);
+  // pi takes `@path` as an attachment: an image goes to the model as an image,
+  // not as a filename the agent has to trust. Other agents get the bare path.
+  const said = session.pi ? `@${dropped.path}` : dropped.path;
+  const sent = await tmux.sendText(session.tmuxName, said);
   return {
     ok: Boolean(sent.submitted),
     path: dropped.path,
     lines: [
       `copied ${dropped.name} (${kb} KB) → ${where}`,
-      sent.submitted ? `told ${session.tmuxName}: ${dropped.path}` : `typed the path but Enter never took it — look: pp logs ${session.name}`,
+      sent.submitted ? `told ${session.tmuxName}: ${said}` : `typed the path but Enter never took it — look: pp logs ${session.name}`,
     ],
   };
 }
