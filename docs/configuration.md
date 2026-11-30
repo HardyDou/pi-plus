@@ -58,6 +58,41 @@ sessions:                  # 必填，非空列表
 
 所以一台机器可以整体换 agent 或 restart 策略，而会话条目仍然只有两行。
 
+## `upload:`（发文件走图床）
+
+配一次，`pp file`、`pp paste`、面板里拖文件、面板里按 `f` **全都**改成"上传后把 URL 发进会话"。
+
+PicList / PicGo（本地服务在跑就行，默认端口 36677）：
+
+```yaml
+upload:
+  url: http://127.0.0.1:36677/upload
+  json: '{"list":["{file}"]}'   # 请求体模板；{file} 会被 JSON 转义，路径带空格也安全
+  path: result.0                # 回复里 URL 的位置
+```
+
+标准 multipart POST：
+
+```yaml
+upload:
+  url: https://sm.ms/api/v2/upload
+  field: smfile
+  token: <api token>
+  header: Authorization
+  path: data.url
+```
+
+任何"打印 URL 的命令"：
+
+```yaml
+upload:
+  command: "rclone link mydrive:{file}"
+```
+
+字段：`url` / `json` / `command` / `field`（默认 `file`）/ `token` / `header`（默认 `Authorization`）/ `path` / `timeout`（默认 60000）。优先级：`command` > `json` > `field`。都不配就退回"拷到目标机器再发 `@路径`"。
+
+上传发生在**跑 `pp` 的那台机器**（你的 Mac），字节不穿过会话；会话里只收到一个链接。
+
 ## session 字段
 
 | 字段 | 类型 | 默认 | 说明 |

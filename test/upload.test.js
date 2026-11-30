@@ -80,3 +80,19 @@ test("a POST host reads the URL from the reply, via path when given", async () =
 test("a file that is not a file is refused before any network", async () => {
   await assert.rejects(() => uploadFile("/tmp/definitely-not-here-pp", uploadSettings({ upload: { command: "true" } })), /is not a file/);
 });
+
+test("a JSON body template gets the path escaped, not pasted", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-upload-json-"));
+  const file = join(dir, "a b\"c.png");
+  writeFileSync(file, "bytes");
+  let body = null;
+  const fetch = async (url, init) => {
+    body = { url, sent: init.body, headers: init.headers };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, result: ["https://i.example/abc.png"] }) };
+  };
+  const host = uploadSettings({ upload: { url: "http://127.0.0.1:36677/upload", json: '{"list":["{file}"]}', path: "result.0" } });
+  const shown = await uploadFile(file, host, { fetch });
+  assert.equal(shown.url, "https://i.example/abc.png");
+  assert.equal(body.headers["content-type"], "application/json");
+  assert.deepEqual(JSON.parse(body.sent), { list: [file] }, "the JSON stays valid whatever the path contains");
+});

@@ -71,6 +71,7 @@ export function uploadSettings(config) {
     token: raw.token ? String(raw.token) : null,
     header: raw.header ? String(raw.header) : "Authorization",
     path: raw.path ? String(raw.path) : null,
+    json: raw.json ? String(raw.json) : null,
     timeout: Number(raw.timeout) > 0 ? Number(raw.timeout) : 60000,
     public: raw.public !== false,
   };
@@ -103,6 +104,30 @@ export async function uploadFile(file, settings, options = {}) {
     return { url, bytes: statSync(file).size, file };
   }
   const doFetch = options.fetch ?? globalThis.fetch;
+  if (settings.json) {
+    // PicList and PicGo speak {"list":["/path"]}; the template keeps that shape
+    // in the config, so spaces and quotes in the path stay JSON-escaped.
+    const body = settings.json.split('"{file}"').join(JSON.stringify(file)).split("{file}").join(JSON.stringify(file).slice(1, -1));
+    const headers = { "content-type": "application/json" };
+    if (settings.token) headers[settings.header] = settings.token;
+    let response;
+    try {
+      response = await doFetch(settings.url, { method: "POST", body, headers, signal: AbortSignal.timeout(settings.timeout) });
+    } catch (error) {
+      throw new UploadError(`${settings.url} did not answer: ${error?.message ?? error}`);
+    }
+    const text = await response.text();
+    if (!response.ok) throw new UploadError(`${settings.url} said ${response.status}: ${text.slice(0, 160)}`);
+    let parsed = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // fall through to the text scan
+    }
+    const url = pickPath(parsed, settings.path) ?? findUrl(parsed) ?? findUrl(text);
+    if (!url) throw new UploadError(`${settings.url} answered, but no URL in it: ${text.slice(0, 160)}`);
+    return { url, bytes: statSync(file).size, file };
+  }
   const form = new FormData();
   const bytes = readFileSync(file);
   form.append(settings.field, new Blob([bytes]), basename(file));
