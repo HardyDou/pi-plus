@@ -4099,32 +4099,12 @@ async function cmdClip(config, options, ui) {
     }
     if (!session) return;
   }
-  if (false) {
-    // no name: the session someone is actually sitting in is the only sane
-    // guess, and only when there is exactly one of them
-    const attached = [];
-    const local = makeTmux(config, options);
-    for (const [name, entry] of local.listSessions()) if (Number(entry.attached) > 0) attached.push(name);
-    for (const [nodeName, entry] of Object.entries(readNodeCache())) {
-      for (const [name, info] of Object.entries(entry?.sessions ?? {})) {
-        if (Number(info?.attached) > 0) attached.push(`${name}@${nodeName}`);
-      }
-    }
-    const own = attached.filter((item) => config.sessions.some((entry) => entry.tmuxName === item.split("@")[0]));
-    if (own.length !== 1) {
-      ui.error(
-        own.length
-          ? `more than one session is attached (${own.join(", ")}) — say which: pp clip <session>`
-          : "nothing is attached — say which: pp clip <session>",
-      );
-      process.exit(2);
-    }
-    [session] = selectSessions(config, [own[0].split("@")[0]], ui, { options });
-    if (!session) return;
-  }
   const intervalMs = Math.max(300, Number(options.interval ?? 1000) || 1000);
   ui.info(`watching the clipboard for a copied file → ${session.name}${nodeForSession(config, session) ? ` on ${nodeForSession(config, session).name}` : ""}`);
-  ui.out(ui.paint("dim", "copy a file in Finder; the paste becomes @<path there>. ctrl-c to stop."));
+  const host = uploadSettings(config);
+  ui.out(ui.paint("dim", host
+    ? "copy a file in Finder; the clipboard becomes its link. ctrl-c to stop."
+    : "copy a file in Finder; the paste becomes @<path there>. ctrl-c to stop."));
   let last = null;
   for (;;) {
     const seen = clipboardFile();
@@ -4132,9 +4112,12 @@ async function cmdClip(config, options, ui) {
       last = seen;
       try {
         const result = await sendFileToSession(config, options, session, seen, { send: false });
-        const said = `@${result.path}`;
+        // With a host configured the clipboard gets the URL: paste it anywhere,
+        // on any machine, and it can be fetched. Without one it gets `@<path>`,
+        // which only means something on the machine the session runs on.
+        const said = result.url ?? `@${result.path}`;
         if (writeClipboard(said)) ui.info(`${seen.split("/").pop()} → ${said}`);
-        else ui.warn(`copied to ${result.path} but could not set the clipboard — paste that path yourself`);
+        else ui.warn(`prepared ${result.url ?? result.path} but could not set the clipboard — paste that yourself`);
       } catch (error) {
         if (!(error instanceof FileError)) throw error;
         ui.error(error.message);
