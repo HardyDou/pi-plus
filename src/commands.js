@@ -117,7 +117,7 @@ import {
   stripAnsi,
   truncateWidth,
 } from "./tui.js";
-import { clipboardFile, dropLocal, dropRemote, FileError, pastedPath, writeClipboard } from "./files.js";
+import { clipboardFile, clipboardProbes, dropLocal, dropRemote, FileError, pastedPath, writeClipboard } from "./files.js";
 import { uploadFile, uploadSettings } from "./upload.js";
 import { ageOf, listPiSessions } from "./pi-sessions.js";
 import { parseYaml } from "./yaml.js";
@@ -4037,9 +4037,22 @@ export async function cmdUpload(config, options, ui) {
   // `--clipboard` reads the copied file, `--bare` prints nothing but the URL —
   // together they are the one line a terminal's "run coprocess" binding needs.
   const [named] = options.names ?? [];
+  if (options.explain && options.clipboard) {
+    ui.out(ui.paint("dim", `platform ${process.platform}`));
+    for (const [command, args] of clipboardProbes()) {
+      const result = spawnSync(command, args, { encoding: "utf8", timeout: 5000 });
+      const said = result.error ? `error: ${result.error.message}` : String(result.stdout ?? "").trim() || `(nothing) status ${result.status}`;
+      ui.out(`${command.padEnd(10)} ${said.split("\n").slice(0, 2).join(" / ")}`);
+    }
+  }
   const file = named ?? (options.clipboard ? clipboardFile() : null);
   if (!file) {
-    ui.error(named ? `cannot read ${named}` : 'usage: pp upload "<file>" [--json] [--clipboard] [--bare]');
+    if (named) ui.error(`cannot read ${named}`);
+    else {
+      // "usage" was the wrong word: the command was right, the clipboard was not
+      ui.error("no file on the clipboard — copy a file in Finder first (an actual file, not its name)");
+      ui.out(ui.paint("dim", "pp upload --clipboard --explain says what each clipboard tool returned"));
+    }
     process.exit(2);
   }
   try {

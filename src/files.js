@@ -93,16 +93,22 @@ export function dropRemote(node, session, file, { env = process.env, timeout = 1
  * the clipboard is the only platform-specific part, so it is isolated here and
  * simply returns null where there is no desktop to ask.
  */
-export function clipboardFile(env = process.env, run = spawnSync) {
-  const attempts = [];
+export function clipboardProbes() {
   if (process.platform === "darwin") {
-    attempts.push(["osascript", ["-e", 'POSIX path of (the clipboard as «class furl»)']]);
-    attempts.push(["pbpaste", []]);
-  } else {
-    attempts.push(["wl-paste", ["--no-newline"]]);
-    attempts.push(["xclip", ["-selection", "clipboard", "-t", "text/uri-list", "-o"]]);
-    attempts.push(["xclip", ["-selection", "clipboard", "-o"]]);
+    return [
+      ["osascript", ["-e", "POSIX path of (the clipboard as «class furl»)"]],
+      ["pbpaste", []],
+    ];
   }
+  return [
+    ["wl-paste", ["--no-newline"]],
+    ["xclip", ["-selection", "clipboard", "-t", "text/uri-list", "-o"]],
+    ["xclip", ["-selection", "clipboard", "-o"]],
+  ];
+}
+
+export function clipboardFile(env = process.env, run = spawnSync) {
+  const attempts = clipboardProbes();
   for (const [command, args] of attempts) {
     const result = run(command, args, { encoding: "utf8", timeout: 5000, env });
     if (result.error || result.status !== 0) continue;
