@@ -496,6 +496,23 @@ api               n188     12s
 
 连不上的机器显示 `unreachable: <名>`，而不是"没有会话"。
 
+### pp clip [会话] [--interval <秒>]
+
+在 pi 会话里（不是面板里）拖一个文件进来，终端给的是 **Mac 上的路径**，而 pi 在 1.88 上，那个路径等于不存在。`pp clip` 补这个缺口：它盯着剪贴板，你在 Finder 里复制一个文件，它就把文件推到那台机器，并把剪贴板替换成 `@<那边的路径>`。
+
+```bash
+$ pp clip pp
+watching the clipboard for a copied file → pp
+copy a file in Finder; the paste becomes @<path there>. ctrl-c to stop.
+report.pdf → @/home/user/.local/state/pi-plus/drops/pp/report.pdf
+```
+
+此后在 pi 的输入框里 ⌘V，粘进去的就是 `@/home/user/...report.pdf` —— pi 把 `@` 开头当附件，图片会直接进模型。
+
+- 不带会话名时，只有"当前正好一个被 attach 的会话"才会自动选，否则报错让你指名。
+- 它会改写你的剪贴板（文件引用 → `@路径` 文本），这正是本意。
+- `Ctrl-C` 停止；没复制文件时它什么也不做。
+
 ### `pp bind <会话> [--id <session-id>]`
 
 把会话钉在**一个** pi 对话上。`pi --name` 只是给对话起名，不负责重开；没有 `--session-id` 时每次启动都是新对话、只是名字一样 —— 所以一个目录会堆一串 session 文件，重启看起来像失忆。

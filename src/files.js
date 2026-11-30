@@ -157,3 +157,19 @@ export function pastedPath(chunk, { exists = (path) => existsSync(path), home = 
   if (!exists(expanded)) return null;
   return expanded;
 }
+
+/** Put text on the clipboard, so the next paste is already the right thing. */
+export function writeClipboard(text, env = process.env, run = spawnSync) {
+  const attempts =
+    process.platform === "darwin"
+      ? [["osascript", ["-e", `set the clipboard to ${JSON.stringify(text)}`]]]
+      : [
+          ["wl-copy", [text]],
+          ["xclip", ["-selection", "clipboard", text]],
+        ];
+  for (const [command, args] of attempts) {
+    const result = run(command, args, { encoding: "utf8", timeout: 5000, env });
+    if (!result.error && result.status === 0) return true;
+  }
+  return false;
+}

@@ -117,7 +117,7 @@ import {
   stripAnsi,
   truncateWidth,
 } from "./tui.js";
-import { clipboardFile, dropLocal, dropRemote, FileError, pastedPath } from "./files.js";
+import { clipboardFile, dropLocal, dropRemote, FileError, pastedPath, writeClipboard } from "./files.js";
 import { ageOf, listPiSessions } from "./pi-sessions.js";
 import { parseYaml } from "./yaml.js";
 
@@ -4003,6 +4003,65 @@ export async function sendFileToSession(config, options, session, file, { send =
       sent.submitted ? `told ${session.tmuxName}: ${said}` : `typed the path but Enter never took it — look: pp logs ${session.name}`,
     ],
   };
+}
+
+/**
+ * `pp clip <session>` -- copy a file, get the path a paste can use.
+ *
+ * Inside a pi session the terminal is the only channel, and a dragged file
+ * arrives as a Mac path that does not exist on the machine pi runs on. So while
+ * this watches, a copied file is pushed to that machine and the clipboard is
+ * replaced with `@<path there>`: paste as usual, and it is already right.
+ */
+async function cmdClip(config, options, ui) {
+  const [ref] = options.names ?? [];
+  let session = null;
+  if (ref) {
+    [session] = selectSessions(config, [ref], ui, { options });
+    if (!session) return;
+  } else {
+    // no name: the session someone is actually sitting in is the only sane
+    // guess, and only when there is exactly one of them
+    const attached = [];
+    const local = makeTmux(config, options);
+    for (const [name, entry] of local.listSessions()) if (Number(entry.attached) > 0) attached.push(name);
+    for (const [nodeName, entry] of Object.entries(readNodeCache())) {
+      for (const [name, info] of Object.entries(entry?.sessions ?? {})) {
+        if (Number(info?.attached) > 0) attached.push(`${name}@${nodeName}`);
+      }
+    }
+    const own = attached.filter((item) => config.sessions.some((entry) => entry.tmuxName === item.split("@")[0]));
+    if (own.length !== 1) {
+      ui.error(
+        own.length
+          ? `more than one session is attached (${own.join(", ")}) — say which: pp clip <session>`
+          : "nothing is attached — say which: pp clip <session>",
+      );
+      process.exit(2);
+    }
+    [session] = selectSessions(config, [own[0].split("@")[0]], ui, { options });
+    if (!session) return;
+  }
+  const intervalMs = Math.max(300, Number(options.interval ?? 1000) || 1000);
+  ui.info(`watching the clipboard for a copied file → ${session.name}${nodeForSession(config, session) ? ` on ${nodeForSession(config, session).name}` : ""}`);
+  ui.out(ui.paint("dim", "copy a file in Finder; the paste becomes @<path there>. ctrl-c to stop."));
+  let last = null;
+  for (;;) {
+    const seen = clipboardFile();
+    if (seen && seen !== last) {
+      last = seen;
+      try {
+        const result = await sendFileToSession(config, options, session, seen, { send: false });
+        const said = `@${result.path}`;
+        if (writeClipboard(said)) ui.info(`${seen.split("/").pop()} → ${said}`);
+        else ui.warn(`copied to ${result.path} but could not set the clipboard — paste that path yourself`);
+      } catch (error) {
+        if (!(error instanceof FileError)) throw error;
+        ui.error(error.message);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
 }
 
 async function cmdFile(config, options, ui) {
@@ -7919,6 +7978,11 @@ export async function runCommand(command, options) {
       if (options.firstScreen) return cmdStart(options, ui);
       const config = requireConfig(options, ui);
       return cmdUp(config, options, ui);
+    }
+    case "clip":
+    case "watch": {
+      const config = requireConfig(options, ui);
+      return cmdClip(config, options, ui);
     }
     case "file":
     case "drop": {

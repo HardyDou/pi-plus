@@ -346,6 +346,25 @@ export const COMMANDS = [
     see: ["send", "attach", "logs"],
   },
   {
+    name: "clip",
+    aliases: ["watch"],
+    summary: "copy a file in Finder, paste it into a pi session as @path",
+    usage: "pp clip [session|#] [--interval <sec>]",
+    details: [
+      "Inside a pi session the terminal is the only channel, and a dropped file",
+      "arrives as a local path that does not exist on the machine pi runs on.",
+      "While this watches, a copied file is pushed to that machine and the",
+      "clipboard is replaced with `@<path there>` — paste as usual, already right.",
+    ].join("\n"),
+    options: ["  --interval <sec>  how often to look at the clipboard (default 1)"],
+    examples: ["pp clip pp", "pp clip risk-pm --interval 2", "pp clip   # when exactly one session is attached"],
+    notes: [
+      "It rewrites your clipboard: the file reference becomes the text @path.",
+      "ctrl-c stops it; nothing is copied until you copy a file.",
+    ],
+    see: ["file", "attach", "tui"],
+  },
+  {
     name: "bind",
     summary: "Pin a session to one pi conversation, so a restart reopens it",
     usage: "pp bind <name|#> [--id <session-id>] [--dry-run]",
