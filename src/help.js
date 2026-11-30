@@ -317,9 +317,9 @@ export const COMMANDS = [
   },
   {
     name: "file",
-    aliases: ["drop"],
+    aliases: ["drop", "paste"],
     summary: "hand a file to a session (copied to the machine it runs on)",
-    usage: "pp file <session|#> \"<path>\" [--no-send]",
+    usage: "pp file <session|#> \"<path>\" [--no-send]  ·  pp paste <session|#>",
     details: [
       "A terminal can only carry text: dragging a file into iTerm2 types its path,",
       "and that path means nothing on the machine the session actually runs on.",
@@ -339,6 +339,8 @@ export const COMMANDS = [
       "Copied over `ssh ... cat > file`, so the far side needs nothing installed.",
       "For a pi session the path is typed as `@<path>`: pi treats that as an",
       "attachment, so a picture reaches the model as a picture.",
+      "`pp paste <session>` is the same command with the clipboard as the",
+      "argument: copy a file in Finder, run one command, done.",
       "In `pp tui`, `f` opens the same box: copy a file in Finder first and it",
       "is prefilled; Enter sends it to the highlighted session.",
     ],

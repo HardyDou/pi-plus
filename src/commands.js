@@ -4066,9 +4066,16 @@ async function cmdClip(config, options, ui) {
 
 async function cmdFile(config, options, ui) {
   const [ref, ...rest] = options.names ?? [];
-  const file = rest.join(" ").trim();
-  if (!ref || !file) {
-    ui.error('usage: pp file <session|#> "<path>" [--no-send]');
+  // `pp paste` is `pp file` with the clipboard as the argument: copy in Finder,
+  // run one command, and the file is already in the session.
+  const fromClipboard = rest.length === 0 && ref !== undefined ? clipboardFile() : null;
+  const file = (fromClipboard ?? rest.join(" ")).trim();
+  if (!ref) {
+    ui.error('usage: pp file <session|#> "<path>"  ·  pp paste <session|#>');
+    process.exit(2);
+  }
+  if (!file) {
+    ui.error("nothing to paste — copy a file in Finder first, or name one: pp file <session> \"<path>\"");
     process.exit(2);
   }
   const [session] = selectSessions(config, [ref], ui, { options });
@@ -7978,6 +7985,10 @@ export async function runCommand(command, options) {
       if (options.firstScreen) return cmdStart(options, ui);
       const config = requireConfig(options, ui);
       return cmdUp(config, options, ui);
+    }
+    case "paste": {
+      const config = requireConfig(options, ui);
+      return cmdFile(config, options, ui);
     }
     case "clip":
     case "watch": {
