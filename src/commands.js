@@ -4013,6 +4013,29 @@ export async function sendFileToSession(config, options, session, file, { send =
  * this watches, a copied file is pushed to that machine and the clipboard is
  * replaced with `@<path there>`: paste as usual, and it is already right.
  */
+/**
+ * The session somebody is sitting in, when there is exactly one.
+ *
+ * "Which session?" is the question that makes a one-command flow feel like a
+ * two-command flow; when only one is attached the answer is obvious.
+ */
+export function attachedSessionRef(config, options, cache = readNodeCache()) {
+  const names = [];
+  try {
+    const local = makeTmux(config, options);
+    for (const [name, entry] of local.listSessions()) if (Number(entry.attached) > 0) names.push(name);
+  } catch {
+    // a machine we cannot ask is not a machine we should guess about
+  }
+  for (const entry of Object.values(cache ?? {})) {
+    for (const [name, info] of Object.entries(entry?.sessions ?? {})) {
+      if (Number(info?.attached) > 0) names.push(name);
+    }
+  }
+  const own = [...new Set(names)].filter((item) => config.sessions.some((entry) => entry.tmuxName === item));
+  return { ref: own.length === 1 ? own[0] : null, candidates: own };
+}
+
 async function cmdClip(config, options, ui) {
   const [ref] = options.names ?? [];
   let session = null;
@@ -4020,6 +4043,15 @@ async function cmdClip(config, options, ui) {
     [session] = selectSessions(config, [ref], ui, { options });
     if (!session) return;
   } else {
+    const only = attachedSessionRef(config, options);
+    if (only.ref) [session] = selectSessions(config, [only.ref], ui, { options });
+    else {
+      ui.error(only.candidates.length ? `more than one session is attached (${only.candidates.join(", ")}) — say which: pp clip <session>` : "nothing is attached — say which: pp clip <session>");
+      process.exit(2);
+    }
+    if (!session) return;
+  }
+  if (false) {
     // no name: the session someone is actually sitting in is the only sane
     // guess, and only when there is exactly one of them
     const attached = [];
@@ -4065,13 +4097,33 @@ async function cmdClip(config, options, ui) {
 }
 
 async function cmdFile(config, options, ui) {
-  const [ref, ...rest] = options.names ?? [];
+  const [, ...rest0] = options.names ?? [];
+  let ref0 = (options.names ?? [])[0];
+  // `pp paste` with no arguments: the file is the clipboard, the session is the
+  // one somebody is attached to. One command, nothing to remember.
+  if (!ref0) ref0 = attachedSessionRef(config, options).ref ?? undefined;
+  const rest = rest0;
+  const ref = ref0;
   // `pp paste` is `pp file` with the clipboard as the argument: copy in Finder,
   // run one command, and the file is already in the session.
   const fromClipboard = rest.length === 0 && ref !== undefined ? clipboardFile() : null;
   const file = (fromClipboard ?? rest.join(" ")).trim();
   if (!ref) {
-    ui.error('usage: pp file <session|#> "<path>"  ·  pp paste <session|#>');
+    const only = attachedSessionRef(config, options);
+    if (only.candidates.length) {
+      // name them the way pp ls numbers them: that is the vocabulary the person
+      // already has on screen
+      const numbered = (config.sessions ?? [])
+        .map((item, index) => ({ n: index + 1, name: item.tmuxName }))
+        .filter((item) => only.candidates.includes(item.name))
+        .map((item) => `${item.n} ${item.name}`)
+        .join(" · ");
+      ui.error(`which session? ${only.candidates.length} are attached: ${numbered}`);
+      ui.out(ui.paint("dim", `  pp paste ${only.candidates[0]}    (or the number from pp ls)`));
+    } else {
+      ui.error('which session? nothing is attached — name one: pp paste <session|#>');
+      ui.out(ui.paint("dim", '  pp paste pp'));
+    }
     process.exit(2);
   }
   if (!file) {
