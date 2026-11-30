@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import { clipboardFile, clipboardProbes } from "../src/files.js";
+
+function fakeRun(table) {
+  return (command, args) => {
+    const key = `${command} ${args.join(" ")}`;
+    const hit = Object.entries(table).find(([prefix]) => key.startsWith(prefix));
+    if (!hit) return { status: 1, stdout: "", stderr: "not found" };
+    const value = hit[1];
+    return typeof value === "string" ? { status: 0, stdout: value, stderr: "" } : value;
+  };
+}
+
+test("on macOS the file on the clipboard comes from osascript first", () => {
+  // what Finder puts there: a file URL; osascript turns it into a POSIX path
+  const dir = mkdtempSync(join(tmpdir(), "pp-clip-"));
+  const file = join(dir, "shot.png");
+  writeFileSync(file, "x");
+  const run = fakeRun({ "osascript ": `${file}\n` });
+  assert.equal(clipboardFile({ HOME: dir }, run, "darwin"), file);
+  assert.deepEqual(clipboardProbes("darwin")[0][0], "osascript");
+});
+
+test("on macOS a plain path from pbpaste works too", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-clip-"));
+  const file = join(dir, "a b.png");
+  writeFileSync(file, "x");
+  // osascript refused (permission), pbpaste has the path as text
+  const run = fakeRun({
+    "osascript ": { status: 1, stdout: "", stderr: "not authorized" },
+    "pbpaste ": `${file}\n`,
+  });
+  assert.equal(clipboardFile({ HOME: dir }, run, "darwin"), file);
+});
+
+test("a path that does not exist is not a file on the clipboard", () => {
+  const run = fakeRun({ "osascript ": "/nowhere/missing.png\n" });
+  assert.equal(clipboardFile({ HOME: "/tmp" }, run, "darwin"), null);
+});
+
+test("on linux wl-paste is asked first, then xclip", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-clip-"));
+  const file = join(dir, "x.png");
+  writeFileSync(file, "x");
+  const run = fakeRun({
+    "wl-paste ": { status: 1, stdout: "", stderr: "no display" },
+    "xclip -selection clipboard -t text/uri-list -o": `file://${file}\n`,
+  });
+  assert.equal(clipboardFile({ HOME: dir }, run, "linux"), file);
+});
