@@ -4034,9 +4034,12 @@ export async function cmdUpload(config, options, ui) {
     ui.error("no upload host configured — add `upload:` to the config (see: pp help upload)");
     process.exit(2);
   }
-  const [file] = options.names ?? [];
+  // `--clipboard` reads the copied file, `--bare` prints nothing but the URL —
+  // together they are the one line a terminal's "run coprocess" binding needs.
+  const [named] = options.names ?? [];
+  const file = named ?? (options.clipboard ? clipboardFile() : null);
   if (!file) {
-    ui.error('usage: pp upload "<file>" [--json]');
+    ui.error(named ? `cannot read ${named}` : 'usage: pp upload "<file>" [--json] [--clipboard] [--bare]');
     process.exit(2);
   }
   try {
@@ -4046,7 +4049,7 @@ export async function cmdUpload(config, options, ui) {
       return;
     }
     ui.out(shown.url);
-    ui.out(ui.paint("dim", `${basename(file)} (${Math.max(1, Math.round(shown.bytes / 1024))} KB)`));
+    if (!options.bare) ui.out(ui.paint("dim", `${basename(file)} (${Math.max(1, Math.round(shown.bytes / 1024))} KB)`));
   } catch (error) {
     ui.error(error?.message ?? String(error));
     process.exit(1);

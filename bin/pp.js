@@ -56,7 +56,13 @@ function parseArgs(argv) {
       switch (flag) {
         case "--config": options.config = takeValue(flag, inline); break;
         case "--socket": options.socket = takeValue(flag, inline); break;
-        case "--json": options.json = true; break;
+        case "--bare":
+      options.bare = true;
+      break;
+    case "--clipboard":
+      options.clipboard = true;
+      break;
+    case "--json": options.json = true; break;
         case "--dry-run": options.dryRun = true; break;
         case "--wait": {
           // bare --wait means "use the default timeout"; a number is seconds
