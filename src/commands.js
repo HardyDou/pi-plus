@@ -38,7 +38,7 @@ import {
 import { contentSignature, hasEditor, isRule, lastActionLine, looksBusy, parseSessionLines, resolveExecutable, SESSION_QUERY, Tmux } from "./tmux.js";
 import { authSummary, CONFIG_DUMP, nodeTarget, normalizeNode, NodeError, parseProbe, parseSshConfig, PROBE_SCRIPT,
   TODO_DUMP, removeNodeFromFile, renderNodeBlock, runOnNode, runOnNodeAsync, sshInvocation, tightenConfigMode, upsertNodeInFile } from "./nodes.js";
-import { installAutostart, uninstallAutostart, autostartState, describeAutostart, isWsl, launchAgentPath, systemdUserDir } from "./autostart.js";
+import { installAutostart, uninstallAutostart, autostartState, autostartKind, clipUnitPath, describeAutostart, isWsl, launchAgentPath, renderClipUnit, systemdUserDir } from "./autostart.js";
 import { describeStateFiles, inspectStateFiles, quarantineStateFile } from "./selfcheck.js";
 import {
   activityOf,
@@ -4085,12 +4085,15 @@ export function attachedSessionRef(config, options, cache = readNodeCache()) {
 }
 
 async function cmdClip(config, options, ui) {
+  const host = uploadSettings(config);
   const [ref] = options.names ?? [];
   let session = null;
   if (ref) {
     [session] = selectSessions(config, [ref], ui, { options });
     if (!session) return;
-  } else {
+  } else if (!host) {
+    // Without a host the clipboard has to name a path on the session's machine,
+    // so the session is the point of the command — refuse to guess.
     const only = attachedSessionRef(config, options);
     if (only.ref) [session] = selectSessions(config, [only.ref], ui, { options });
     else {
@@ -4100,8 +4103,8 @@ async function cmdClip(config, options, ui) {
     if (!session) return;
   }
   const intervalMs = Math.max(300, Number(options.interval ?? 1000) || 1000);
-  ui.info(`watching the clipboard for a copied file → ${session.name}${nodeForSession(config, session) ? ` on ${nodeForSession(config, session).name}` : ""}`);
-  const host = uploadSettings(config);
+  const where = session ? ` → ${session.name}${nodeForSession(config, session) ? ` on ${nodeForSession(config, session).name}` : ""}` : "";
+  ui.info(`watching the clipboard for a copied file${where}`);
   ui.out(ui.paint("dim", host
     ? "copy a file in Finder; the clipboard becomes its link. ctrl-c to stop."
     : "copy a file in Finder; the paste becomes @<path there>. ctrl-c to stop."));
@@ -4111,16 +4114,23 @@ async function cmdClip(config, options, ui) {
     if (seen && seen !== last) {
       last = seen;
       try {
-        const result = await sendFileToSession(config, options, session, seen, { send: false });
-        // With a host configured the clipboard gets the URL: paste it anywhere,
-        // on any machine, and it can be fetched. Without one it gets `@<path>`,
-        // which only means something on the machine the session runs on.
-        const said = result.url ?? `@${result.path}`;
-        if (writeClipboard(said)) ui.info(`${seen.split("/").pop()} → ${said}`);
-        else ui.warn(`prepared ${result.url ?? result.path} but could not set the clipboard — paste that yourself`);
+        if (!session) {
+          // upload only: nothing to send, the clipboard is the delivery
+          const shown = await uploadFile(seen, host);
+          if (writeClipboard(shown.url)) ui.info(`${basename(seen)} → ${shown.url}`);
+          else ui.warn(`uploaded to ${shown.url} but could not set the clipboard — paste that yourself`);
+        } else {
+          const result = await sendFileToSession(config, options, session, seen, { send: false });
+          // With a host configured the clipboard gets the URL: paste it anywhere,
+          // on any machine, and it can be fetched. Without one it gets `@<path>`,
+          // which only means something on the machine the session runs on.
+          const said = result.url ?? `@${result.path}`;
+          if (writeClipboard(said)) ui.info(`${basename(seen)} → ${said}`);
+          else ui.warn(`prepared ${result.url ?? result.path} but could not set the clipboard — paste that yourself`);
+        }
       } catch (error) {
-        if (!(error instanceof FileError)) throw error;
-        ui.error(error.message);
+        if (error instanceof FileError || error?.name === "UploadError") ui.error(error.message);
+        else throw error;
       }
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
@@ -5800,6 +5810,32 @@ function scriptPath(options = {}) {
   return options.scriptPath ?? resolve(process.argv[1]);
 }
 
+/**
+ * Start the clipboard watcher as a background unit (launchd on macOS, systemd
+ * elsewhere). It is the difference between "run a command per file" and "copy
+ * the file".
+ */
+function installClipWatcher({ scriptPath, configPath }) {
+  try {
+    // A machine with no clipboard tool has nothing to watch; installing a unit
+    // that fails every second is worse than not installing it.
+    const probe = spawnSync("sh", ["-c", "command -v osascript || command -v wl-paste || command -v xclip"], { encoding: "utf8" });
+    if (probe.status !== 0) return { ok: false, path: null, problem: "this machine has no clipboard tool (osascript/wl-paste/xclip)" };
+    const path = clipUnitPath();
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, renderClipUnit({ scriptPath, configPath }));
+    const kind = autostartKind();
+    const outcome = kind === "launchd"
+      ? spawnSync("launchctl", ["load", "-w", path], { encoding: "utf8" })
+      : spawnSync("systemctl", ["--user", "enable", "--now", "pi-plus-clip.service"], { encoding: "utf8" });
+    if (outcome.error) return { ok: false, path, problem: outcome.error.message };
+    if (outcome.status !== 0) return { ok: false, path, problem: String(outcome.stderr ?? "").trim().split("\n")[0] || `exit ${outcome.status}` };
+    return { ok: true, path };
+  } catch (error) {
+    return { ok: false, path: null, problem: error?.message ?? String(error) };
+  }
+}
+
 function cmdInstall(config, options, ui) {
   const scriptPath_ = scriptPath(options);
   const watch = options.watch === true ? 300 : Number(options.watch) || 0;
@@ -5807,6 +5843,10 @@ function cmdInstall(config, options, ui) {
     ui.error("--watch interval must be at least 30 seconds");
     process.exit(2);
   }
+  // With a host configured, a copied file becomes a link only if something is
+  // watching the clipboard — so installing pp installs that too, and nobody has
+  // to remember `pp clip`.
+  const clipWanted = Boolean(uploadSettings(config)) && options.clip !== false && !options.print && !options.dryRun;
   const result = installAutostart({
     scriptPath: scriptPath_,
     configPath: config.path,
@@ -5822,6 +5862,11 @@ function cmdInstall(config, options, ui) {
   if (options.dryRun) {
     ui.info(`\n[dry-run] nothing written; would install ${result.kind} autostart for ${config.path}`);
     return;
+  }
+  if (clipWanted) {
+    const clip = installClipWatcher({ scriptPath: scriptPath_, configPath: config.path });
+    if (clip.ok) ui.info(`installed ${clip.path} — a copied file becomes a link, no command needed`);
+    else ui.warn(`the clipboard watcher was not installed: ${clip.problem}`);
   }
   if (result.kind === "systemd") {
     ui.info(`installed ${result.servicePath}`);

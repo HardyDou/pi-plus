@@ -207,6 +207,68 @@ export function unitHealth(text, { exists = existsSync } = {}) {
   return { ok: problems.length === 0, problems };
 }
 
+/** Where the clipboard watcher's unit lives, per platform. */
+export function clipUnitPath(env = process.env) {
+  if (autostartKind(env) === "launchd") return join(env.HOME || homedir(), "Library", "LaunchAgents", "com.pi-plus.clip.plist");
+  return join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "systemd", "user", "pi-plus-clip.service");
+}
+
+/**
+ * The unit that keeps the clipboard watcher alive.
+ *
+ * It exists only when an upload host is configured: then a copied file becomes a
+ * link with no command typed, which is the whole point of installing it.
+ */
+export function renderClipUnit({ scriptPath, configPath, env = process.env } = {}) {
+  const path = buildServicePath(scriptPath, env);
+  if (autostartKind(env) === "launchd") {
+    const log = join(env.HOME || homedir(), "Library", "Logs", "pi-plus-clip.log");
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.pi-plus.clip</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/env</string>
+    <string>node</string>
+    <string>${xmlEscape(scriptPath)}</string>
+    <string>clip</string>
+    <string>--config</string>
+    <string>${xmlEscape(configPath)}</string>
+    <string>--interval</string>
+    <string>1000</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>${xmlEscape(path)}</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>${xmlEscape(log)}</string>
+  <key>StandardErrorPath</key><string>${xmlEscape(log)}</string>
+</dict>
+</plist>
+`;
+  }
+  return `[Unit]
+Description=pi-plus clipboard watcher (copied file -> link)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env node ${scriptPath} clip --config ${configPath} --interval 1000
+Restart=always
+RestartSec=5
+Environment=PATH=${path}
+KillMode=none
+
+[Install]
+WantedBy=default.target
+`;
+}
+
 export function autostartState(kind = autostartKind()) {
   if (kind === "systemd") {
     const unitName = serviceName();
