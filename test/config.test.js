@@ -342,6 +342,31 @@ test("a bad sort key or role is refused with the reason", () => {
   );
 });
 
+test("rename takes remote_pi_name too, but never a name the user picked", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-rename-rp-"));
+  const file = join(dir, "plus.yml");
+  writeFileSync(
+    file,
+    [
+      "sessions:",
+      "  - name: risk-pm",
+      "    cwd: /srv/a",
+      "    remote_pi_mode: env",
+      "    remote_pi_name: risk-pm",
+      "  - name: other",
+      "    cwd: /srv/b",
+      "    remote_pi_mode: env",
+      "    remote_pi_name: its-own-name",
+      "",
+    ].join("\n"),
+  );
+  assert.deepEqual(renameSessionInFile(file, "risk-pm", "risk-pm2"), { changed: 2 });
+  const after = readFileSync(file, "utf8");
+  assert.match(after, /name: risk-pm2/);
+  assert.match(after, /remote_pi_name: risk-pm2/);
+  assert.match(after, /remote_pi_name: its-own-name/);
+});
+
 test("renameSessionInFile moves the name and the copies of it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pp-rename-"));
   const file = join(dir, "plus.yml");

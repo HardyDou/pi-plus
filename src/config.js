@@ -468,10 +468,10 @@ export function renameSessionInFile(configPath, oldName, newName) {
   const { lines, blocks } = findSessionBlocks(text);
   const block = blocks.find((entry) => entry.name === oldName);
   if (!block) return null;
-  const wanted = new Set(["name", "tmux_name", "pi_session_name"]);
+  const wanted = new Set(["name", "tmux_name", "pi_session_name", "remote_pi_name"]);
   let changed = 0;
   for (let i = block.start; i < block.end; i += 1) {
-    const match = /^(\s*(?:-\s+)?)(name|tmux_name|pi_session_name):\s*(.+?)\s*$/.exec(lines[i]);
+    const match = /^(\s*(?:-\s+)?)(name|tmux_name|pi_session_name|remote_pi_name):\s*(.+?)\s*$/.exec(lines[i]);
     if (!match || !wanted.has(match[2])) continue;
     const value = match[3].replace(/^["']|["']$/g, "");
     if (value !== oldName) continue;
