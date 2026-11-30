@@ -5837,6 +5837,10 @@ function installClipWatcher({ scriptPath, configPath }) {
     // that fails every second is worse than not installing it.
     const probe = spawnSync("sh", ["-c", "command -v osascript || command -v wl-paste || command -v xclip"], { encoding: "utf8" });
     if (probe.status !== 0) return { ok: false, path: null, problem: "this machine has no clipboard tool (osascript/wl-paste/xclip)" };
+    // A headless box has xclip installed and no clipboard at all: nothing to watch.
+    if (process.platform !== "darwin" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+      return { ok: false, path: null, problem: "no desktop session here (DISPLAY/WAYLAND_DISPLAY unset) — nothing to watch" };
+    }
     const path = clipUnitPath();
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, renderClipUnit({ scriptPath, configPath }));
@@ -5846,7 +5850,14 @@ function installClipWatcher({ scriptPath, configPath }) {
       : spawnSync("systemctl", ["--user", "enable", "--now", "pi-plus-clip.service"], { encoding: "utf8" });
     if (outcome.error) return { ok: false, path, problem: outcome.error.message };
     if (outcome.status !== 0) return { ok: false, path, problem: String(outcome.stderr ?? "").trim().split("\n")[0] || `exit ${outcome.status}` };
-    return { ok: true, path };
+    // Loading a unit that is already running keeps the process — and the old
+    // code in its memory. After an upgrade the watcher has to be restarted, or
+    // people spend an evening testing the previous version.
+    const uid = typeof process.getuid === "function" ? process.getuid() : "";
+    const restarted = kind === "launchd"
+      ? spawnSync("launchctl", ["kickstart", "-k", `gui/${uid}/com.pi-plus.clip`], { encoding: "utf8" })
+      : spawnSync("systemctl", ["--user", "restart", "pi-plus-clip.service"], { encoding: "utf8" });
+    return { ok: true, path, restarted: !restarted.error && restarted.status === 0 };
   } catch (error) {
     return { ok: false, path: null, problem: error?.message ?? String(error) };
   }
@@ -5882,7 +5893,11 @@ function cmdInstall(config, options, ui) {
   if (clipWanted) {
     const clip = installClipWatcher({ scriptPath: scriptPath_, configPath: config.path });
     if (clip.ok) ui.info(`installed ${clip.path} — a copied file becomes a link, no command needed`);
-    else ui.warn(`the clipboard watcher was not installed: ${clip.problem}`);
+    if (clip.ok && clip.restarted === false) {
+      ui.warn("the watcher did not restart — run: launchctl kickstart -k gui/$(id -u)/com.pi-plus.clip  (systemctl --user restart pi-plus-clip on linux)");
+    }
+    else if (String(clip.problem ?? "").startsWith("no desktop session")) ui.out(ui.paint("dim", "no clipboard to watch here (headless) — skipped"));
+    else ui.warn(`the clipboard watcher was not installed: ${clip.problem ?? "unknown reason"}`);
   }
   if (result.kind === "systemd") {
     ui.info(`installed ${result.servicePath}`);

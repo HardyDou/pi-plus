@@ -422,6 +422,9 @@ export function installAutostart({ scriptPath, configPath, watch = false, print 
     const uid = typeof process.getuid === "function" ? process.getuid() : "";
     const boot = run("launchctl", ["bootstrap", `gui/${uid}`, plistPath], { allowFailure: true });
     if (boot.status !== 0) run("launchctl", ["load", "-w", plistPath], { allowFailure: true });
+    // Run it once now, with the code that was just written — otherwise the next
+    // scheduled run keeps using whatever was loaded at login.
+    run("launchctl", ["kickstart", "-k", `gui/${uid}/com.pi-plus`], { allowFailure: true });
   }
   return { kind, plistPath, dryRun };
 }
