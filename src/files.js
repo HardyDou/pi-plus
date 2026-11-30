@@ -115,10 +115,18 @@ export function clipboardFile(env = process.env, run = spawnSync, platform = pro
     const said = String(result.stdout ?? "").trim();
     if (!said) continue;
     for (const line of said.split("\n").map((item) => item.trim()).filter(Boolean)) {
+      // A clip that is a link is not a file — and a «class furl» pointing at a
+      // URL comes back as "file ...:https://..." whose POSIX path is "/".
+      if (/^https?:\/\//i.test(line)) continue;
       const path = line.startsWith("file://") ? decodeURIComponent(new URL(line).pathname) : line;
       if (path.startsWith("/") || path.startsWith("~")) {
         const expanded = path.startsWith("~") ? join(env.HOME || "", path.slice(1)) : path;
-        if (existsSync(expanded)) return expanded;
+        try {
+          // a directory is not something to send; "/" came up in the wild
+          if (statSync(expanded).isFile()) return expanded;
+        } catch {
+          // missing: not a file on the clipboard
+        }
       }
     }
   }
@@ -166,15 +174,18 @@ export function pastedPath(chunk, { exists = (path) => existsSync(path), home = 
 
 /** Put text on the clipboard, so the next paste is already the right thing. */
 export function writeClipboard(text, env = process.env, run = spawnSync) {
+  // pbcopy, not `osascript set the clipboard to "..."`: AppleScript coerces a
+  // string that looks like a URL into a «class furl», which then reads back as a
+  // file path — the clipboard would contain a "file" called https://...
   const attempts =
     process.platform === "darwin"
-      ? [["osascript", ["-e", `set the clipboard to ${JSON.stringify(text)}`]]]
+      ? [["pbcopy", []]]
       : [
           ["wl-copy", [text]],
           ["xclip", ["-selection", "clipboard", text]],
         ];
   for (const [command, args] of attempts) {
-    const result = run(command, args, { encoding: "utf8", timeout: 5000, env });
+    const result = run(command, args, { encoding: "utf8", timeout: 5000, env, input: command === "pbcopy" ? text : undefined });
     if (!result.error && result.status === 0) return true;
   }
   return false;

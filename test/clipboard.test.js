@@ -53,3 +53,18 @@ test("on linux wl-paste is asked first, then xclip", () => {
   });
   assert.equal(clipboardFile({ HOME: dir }, run, "linux"), file);
 });
+
+test("a link on the clipboard is not a file (macOS writes URLs as «class furl»)", () => {
+  // the bug: `osascript set the clipboard to "https://…"` coerces to a file
+  // reference, whose POSIX path is "/" — a directory that exists
+  const run = fakeRun({
+    "osascript ": "file Macintosh HD:https://image.example/2026/11/30/x.png\n",
+    "pbpaste ": "https://image.example/2026/11/30/x.png\n",
+  });
+  assert.equal(clipboardFile({ HOME: "/tmp" }, run, "darwin"), null);
+});
+
+test("a directory is never the file to send", () => {
+  const run = fakeRun({ "osascript ": "/\n" });
+  assert.equal(clipboardFile({ HOME: "/tmp" }, run, "darwin"), null);
+});
