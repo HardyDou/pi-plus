@@ -128,77 +128,69 @@ export function clipboardImage(env = process.env, run = spawnSync, platform = pr
   const dir = join(env.TMPDIR || tmpdir(), "pp-clipboard");
   mkdirSync(dir, { recursive: true });
   const base = join(dir, `clip-${Date.now()}`);
-  // Ask NSImage first: it reads whatever the pasteboard offers (screenshots are
-  // public.tiff, browser copies are public.png or public.heic), so we do not have
-  // to guess the type list. Then fall back to the raw bytes, keeping the extension
-  // they came in, because an uploader cares about the bytes, not our taste.
+  // Only raw bytes here: the JXA bridge does not expose
+  // -representationUsingType:properties: (it throws "is not a function"), so the
+  // conversion to PNG is left to sips, which ships with macOS and always works.
   const script = `ObjC.import("AppKit");
 const pb = $.NSPasteboard.generalPasteboard;
 const types = ObjC.deepUnwrap(pb.types) || [];
-function save(rep, kind, ext) {
-  if (!rep) return null;
-  const png = rep.representationUsingTypeProperties($.NSPNGFileType, $({}));
-  if (png && png.writeToFileAtomically("${base}.png", true)) return "${base}.png";
-  const data = rep.representationUsingTypeProperties(kind, $({}));
-  if (data && data.writeToFileAtomically("${base}." + ext, true)) return "${base}." + ext;
-  return null;
-}
-function raw(type, ext) {
+function raw(type, path) {
   const data = pb.dataForType(type);
-  if (!data) return null;
-  return data.writeToFileAtomically("${base}." + ext, true) ? "${base}." + ext : null;
+  return data && data.writeToFileAtomically(path, true) ? path : null;
 }
-const image = $.NSImage.alloc.initWithPasteboard(pb);
-let out = null;
-if (image && !image.isNil()) {
-  const tiff = image.TIFFRepresentation;
-  const rep = tiff && !tiff.isNil() ? $.NSBitmapImageRep.imageRepWithData(tiff) : null;
-  out = save(rep, $.NSPNGFileType, "png");
-}
-if (!out) out = save($.NSBitmapImageRep.imageRepWithData(pb.dataForType("public.tiff")), $.NSPNGFileType, "png");
-if (!out) out = raw("public.png", "png");
-if (!out) out = raw("public.tiff", "tiff");
-if (!out) out = raw("public.jpeg", "jpg");
+let out = raw("public.png", "${base}.png");
+if (!out) out = raw("public.tiff", "${base}.tiff");
+if (!out && types.includes("public.jpeg")) out = raw("public.jpeg", "${base}.jpg");
 out || ("none:types=" + types.join(","));`;
-  const result = run("osascript", ["-l", "JavaScript", "-e", script], { encoding: "utf8", timeout: 10000, env });
-  if (!result.error && result.status === 0) {
-    const said = String(result.stdout ?? "").trim().split("\n").pop() ?? "";
-    if (said && !said.startsWith("none:")) {
-      try {
-        if (statSync(said).isFile()) return { path: said, reason: null };
-        return { path: null, reason: `${said} was not written` };
-      } catch {
-        return { path: null, reason: `${said} was not written` };
-      }
-    }
-    if (said.startsWith("none:")) return { path: null, reason: said.replace(/^none:?/, "") };
-  }
-  // AppleScript last: it can only hand over a bitmap it already has, but on some
-  // systems the JXA bridge is restricted while this still works.
-  const applescript = `set out to "${base}.png"
+  const said = (result) => String(result.stdout ?? "").trim().split("\n").pop() ?? "";
+  const first = run("osascript", ["-l", "JavaScript", "-e", script], { encoding: "utf8", timeout: 10000, env });
+  let written = first.error || first.status !== 0 ? "" : said(first);
+  if (!written || written.startsWith("none:")) {
+    // Some machines restrict the JXA bridge; AppleScript can still hand over the
+    // bytes if it recognises them as a bitmap.
+    for (const [kind, ext] of [["PNGf", "png"], ["TIFF", "tiff"]]) {
+      const target = `${base}.${ext}`;
+      const fallback = `set out to "${target}"
 try
   set f to (open for access POSIX file out with write permission)
   set eof f to 0
-  write (the clipboard as «class PNGf») to f
+  write (the clipboard as «class ${kind}») to f
   close access f
   return out
 on error
   try
     close access POSIX file out
   end try
-  return "none:no-png"
+  return "none:no-${ext}"
 end try`;
-  const second = run("osascript", ["-e", applescript], { encoding: "utf8", timeout: 8000, env });
-  const said = String(second.stdout ?? "").trim().split("\n").pop() ?? "";
-  if (!second.error && second.status === 0 && said && !said.startsWith("none:")) {
-    try {
-      if (statSync(said).isFile()) return { path: said, reason: null };
-    } catch {
-      // fall through to the reason below
+      const second = run("osascript", ["-e", fallback], { encoding: "utf8", timeout: 8000, env });
+      const got = second.error || second.status !== 0 ? "" : said(second);
+      if (got && !got.startsWith("none:")) { written = got; break; }
     }
   }
-  const jxa = String(result.stderr ?? "").trim().split("\n")[0] || String(result.stdout ?? "").trim().split("\n").pop() || "no image on the clipboard";
-  return { path: null, reason: `osascript: ${jxa}` };
+  if (!written || written.startsWith("none:")) {
+    const why = String(first.stderr ?? "").trim().split("\n")[0] || written.replace(/^none:?/, "") || "no image on the clipboard";
+    return { path: null, reason: `osascript: ${why}` };
+  }
+  let path = written;
+  if (!path.toLowerCase().endsWith(".png")) {
+    // Image hosts take png/jpg/gif; tiff goes in but often comes back rejected.
+    const png = `${base}.png`;
+    const converted = run("sips", ["-s", "format", "png", path, "--out", png], { encoding: "utf8", timeout: 8000, env });
+    if (!converted.error && converted.status === 0) {
+      try {
+        if (statSync(png).isFile()) path = png;
+      } catch {
+        // keep the original bytes
+      }
+    }
+  }
+  try {
+    if (statSync(path).isFile()) return { path, reason: null };
+    return { path: null, reason: `${path} was not written` };
+  } catch {
+    return { path: null, reason: `${path} was not written` };
+  }
 }
 
 /**
