@@ -325,6 +325,7 @@ export const COMMANDS = [
       "--clipboard   upload the file that is on the clipboard",
       "--bare        print only the URL — for a terminal key binding",
       "--explain     say what each clipboard tool returned (debugging)",
+      "--or-text     when the clipboard holds no file, print the text — a paste that uploads",
     ],
     details: [
       "When `upload:` is configured, every way of sending a file uses it:",

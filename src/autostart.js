@@ -237,7 +237,7 @@ export function renderClipUnit({ scriptPath, configPath, env = process.env } = {
     <string>--config</string>
     <string>${xmlEscape(configPath)}</string>
     <string>--interval</string>
-    <string>1000</string>
+    <string>300</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -258,7 +258,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/env node ${scriptPath} clip --config ${configPath} --interval 1000
+ExecStart=/usr/bin/env node ${scriptPath} clip --config ${configPath} --interval 300
 Restart=always
 RestartSec=5
 Environment=PATH=${path}

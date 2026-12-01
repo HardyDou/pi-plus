@@ -117,7 +117,7 @@ import {
   stripAnsi,
   truncateWidth,
 } from "./tui.js";
-import { clipboardFile, clipboardProbes, dropLocal, dropRemote, FileError, pastedPath, writeClipboard } from "./files.js";
+import { clipboardFile, clipboardProbes, dropLocal, dropRemote, FileError, pastedPath, pasteText, writeClipboard } from "./files.js";
 import { uploadFile, uploadSettings } from "./upload.js";
 import { ageOf, listPiSessions } from "./pi-sessions.js";
 import { parseYaml } from "./yaml.js";
@@ -4050,6 +4050,16 @@ export async function cmdUpload(config, options, ui) {
     if (named) ui.error(`cannot read ${named}`);
     else {
       // "usage" was the wrong word: the command was right, the clipboard was not
+      if (options.orText) {
+        // Bound to a terminal key this stands in for paste: text goes through
+        // unchanged, a copied file becomes its link. Instant, because it reads
+        // the clipboard at the moment the key is pressed.
+        const text = pasteText();
+        if (text) {
+          ui.out(text);
+          return;
+        }
+      }
       ui.error("no file on the clipboard — copy a file in Finder first (an actual file, not its name)");
       ui.out(ui.paint("dim", "pp upload --clipboard --explain says what each clipboard tool returned"));
     }
@@ -4118,7 +4128,9 @@ async function cmdClip(config, options, ui) {
     }
     if (!session) return;
   }
-  const intervalMs = Math.max(300, Number(options.interval ?? 1000) || 1000);
+  // 300ms, not 1000: copying and pasting straight away is the whole point, and a
+  // second of staleness is exactly what people notice.
+  const intervalMs = Math.max(150, Number(options.interval ?? 300) || 300);
   const where = session ? ` → ${session.name}${nodeForSession(config, session) ? ` on ${nodeForSession(config, session).name}` : ""}` : "";
   ui.info(`watching the clipboard for a copied file${where}`);
   ui.out(ui.paint("dim", host

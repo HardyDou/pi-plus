@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { clipboardFile, clipboardProbes } from "../src/files.js";
+import { clipboardFile, clipboardProbes, pasteText } from "../src/files.js";
 
 function fakeRun(table) {
   return (command, args) => {
@@ -67,4 +67,10 @@ test("a link on the clipboard is not a file (macOS writes URLs as «class furl»
 test("a directory is never the file to send", () => {
   const run = fakeRun({ "osascript ": "/\n" });
   assert.equal(clipboardFile({ HOME: "/tmp" }, run, "darwin"), null);
+});
+
+test("pasteText returns the clipboard text, minus the trailing newline", () => {
+  const run = (command) => (command === "pbpaste" ? { status: 0, stdout: "hello\nworld\n", stderr: "" } : { status: 1, stdout: "", stderr: "" });
+  assert.equal(pasteText({ HOME: "/tmp" }, run, "darwin"), "hello\nworld");
+  assert.equal(pasteText({ HOME: "/tmp" }, () => ({ status: 0, stdout: "  \n", stderr: "" }), "darwin"), null);
 });

@@ -107,6 +107,16 @@ export function clipboardProbes(platform = process.platform) {
   ];
 }
 
+/** The clipboard as plain text, for the "paste, but upload files" binding. */
+export function pasteText(env = process.env, run = spawnSync, platform = process.platform) {
+  const command = platform === "darwin" ? "pbpaste" : "xclip";
+  const args = platform === "darwin" ? [] : ["-selection", "clipboard", "-o"];
+  const result = run(command, args, { encoding: "utf8", timeout: 5000, env });
+  if (result.error || result.status !== 0) return null;
+  const text = String(result.stdout ?? "");
+  return text.length > 0 && !/^\s*$/.test(text) ? text.replace(/\n$/, "") : null;
+}
+
 export function clipboardFile(env = process.env, run = spawnSync, platform = process.platform) {
   const attempts = clipboardProbes(platform);
   for (const [command, args] of attempts) {
