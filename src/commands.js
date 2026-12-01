@@ -4047,7 +4047,12 @@ export async function cmdUpload(config, options, ui) {
     const image = clipboardImage();
     ui.out(`${"image".padEnd(10)} ${image.path ?? `(none) ${image.reason ?? ""}`}`);
   }
-  const file = named ?? (options.clipboard ? clipboardFile() : null);
+  if (!named && !options.clipboard) {
+    // No file and no clipboard: that is a usage error, not a clipboard one.
+    ui.error('usage: pp upload "<file>" [--json] [--clipboard] [--bare]');
+    process.exit(2);
+  }
+  const file = named ?? clipboardFile();
   if (!file) {
     if (named) ui.error(`cannot read ${named}`);
     else {
