@@ -8,6 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { sshInvocation } from "./nodes.js";
@@ -117,6 +118,39 @@ export function pasteText(env = process.env, run = spawnSync, platform = process
   return text.length > 0 && !/^\s*$/.test(text) ? text.replace(/\n$/, "") : null;
 }
 
+/**
+ * An image that is on the clipboard as data, not as a file — copying a picture
+ * out of a browser looks like this. JXA talks to NSPasteboard directly, so no
+ * extra tool is needed on a stock macOS.
+ */
+export function clipboardImage(env = process.env, run = spawnSync, platform = process.platform) {
+  if (platform !== "darwin") return null;
+  const dir = join(env.TMPDIR || tmpdir(), "pp-clipboard");
+  const target = join(dir, `clip-${Date.now()}.png`);
+  const script = `ObjC.import("AppKit");ObjC.import("Foundation");
+const pb = $.NSPasteboard.generalPasteboard;
+const types = ObjC.deepUnwrap(pb.types) || [];
+const wanted = ["public.png", "public.tiff"].find((t) => types.includes(t));
+if (!wanted) { "none"; } else {
+  const data = pb.dataForType(wanted);
+  if (!data) { "none"; } else {
+    ObjC.import("AppKit");
+    const rep = $.NSBitmapImageRep.imageRepWithData(data);
+    const png = rep ? rep.representationUsingTypeProperties($.NSPNGFileType, $()) : data;
+    png.writeToFileAtomically("${target}", true) ? "${target}" : "none";
+  }
+}`;
+  const result = run("osascript", ["-l", "JavaScript", "-e", script], { encoding: "utf8", timeout: 8000, env });
+  if (result.error || result.status !== 0) return null;
+  const said = String(result.stdout ?? "").trim().split("\n").pop();
+  if (!said || said === "none") return null;
+  try {
+    return statSync(said).isFile() ? said : null;
+  } catch {
+    return null;
+  }
+}
+
 export function clipboardFile(env = process.env, run = spawnSync, platform = process.platform) {
   const attempts = clipboardProbes(platform);
   for (const [command, args] of attempts) {
@@ -140,7 +174,7 @@ export function clipboardFile(env = process.env, run = spawnSync, platform = pro
       }
     }
   }
-  return null;
+  return clipboardImage(env, run, platform);
 }
 
 /**

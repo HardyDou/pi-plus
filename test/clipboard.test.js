@@ -74,3 +74,20 @@ test("pasteText returns the clipboard text, minus the trailing newline", () => {
   assert.equal(pasteText({ HOME: "/tmp" }, run, "darwin"), "hello\nworld");
   assert.equal(pasteText({ HOME: "/tmp" }, () => ({ status: 0, stdout: "  \n", stderr: "" }), "darwin"), null);
 });
+
+test("an image copied as data becomes a temp png (macOS)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-img-"));
+  const png = join(dir, "clip.png");
+  writeFileSync(png, "png");
+  // no file on the clipboard, but JXA can dump the image data
+  const run = (command, args) => {
+    if (command === "osascript" && args.includes("JavaScript")) return { status: 0, stdout: `${png}\n`, stderr: "" };
+    return { status: 1, stdout: "", stderr: "" };
+  };
+  assert.equal(clipboardFile({ HOME: dir, TMPDIR: dir }, run, "darwin"), png);
+});
+
+test("no image data, no file: null (not an empty string)", () => {
+  const run = (command, args) => (args.includes("JavaScript") ? { status: 0, stdout: "none\n", stderr: "" } : { status: 1, stdout: "", stderr: "" });
+  assert.equal(clipboardFile({ HOME: "/tmp", TMPDIR: "/tmp" }, run, "darwin"), null);
+});
