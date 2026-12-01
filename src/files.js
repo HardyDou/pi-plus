@@ -126,28 +126,38 @@ export function pasteText(env = process.env, run = spawnSync, platform = process
 export function clipboardImage(env = process.env, run = spawnSync, platform = process.platform) {
   if (platform !== "darwin") return null;
   const dir = join(env.TMPDIR || tmpdir(), "pp-clipboard");
-  const target = join(dir, `clip-${Date.now()}.png`);
-  const script = `ObjC.import("AppKit");ObjC.import("Foundation");
+  mkdirSync(dir, { recursive: true });
+  const base = join(dir, `clip-${Date.now()}`);
+  const script = `ObjC.import("AppKit");
 const pb = $.NSPasteboard.generalPasteboard;
 const types = ObjC.deepUnwrap(pb.types) || [];
-const wanted = ["public.png", "public.tiff"].find((t) => types.includes(t));
-if (!wanted) { "none"; } else {
-  const data = pb.dataForType(wanted);
-  if (!data) { "none"; } else {
-    ObjC.import("AppKit");
+const has = (t) => types.includes(t);
+// A PNG on the pasteboard is already a file's worth of bytes: write it as is.
+if (has("public.png")) {
+  const data = pb.dataForType("public.png");
+  if (data && data.writeToFileAtomically("${base}.png", true)) "${base}.png";
+  else "none:png-data";
+} else if (has("public.tiff") || has("public.jpeg")) {
+  const kind = has("public.tiff") ? "public.tiff" : "public.jpeg";
+  const data = pb.dataForType(kind);
+  if (!data) { "none:no-data"; } else {
     const rep = $.NSBitmapImageRep.imageRepWithData(data);
-    const png = rep ? rep.representationUsingTypeProperties($.NSPNGFileType, $()) : data;
-    png.writeToFileAtomically("${target}", true) ? "${target}" : "none";
+    const png = rep ? rep.representationUsingTypeProperties($.NSPNGFileType, $({})) : null;
+    if (png && png.writeToFileAtomically("${base}.png", true)) "${base}.png";
+    else if (data.writeToFileAtomically(kind === "public.tiff" ? "${base}.tiff" : "${base}.jpg", true)) (kind === "public.tiff" ? "${base}.tiff" : "${base}.jpg");
+    else "none:write";
   }
-}`;
+} else "none:types=" + types.join(",")`;
   const result = run("osascript", ["-l", "JavaScript", "-e", script], { encoding: "utf8", timeout: 8000, env });
-  if (result.error || result.status !== 0) return null;
-  const said = String(result.stdout ?? "").trim().split("\n").pop();
-  if (!said || said === "none") return null;
+  if (result.error || result.status !== 0) {
+    return { path: null, reason: `osascript ${result.error?.message ?? `exit ${result.status}`}: ${String(result.stderr ?? "").trim().split("\n")[0]}` };
+  }
+  const said = String(result.stdout ?? "").trim().split("\n").pop() ?? "";
+  if (!said || said.startsWith("none:")) return { path: null, reason: said.replace(/^none:?/, "") || "no image" };
   try {
-    return statSync(said).isFile() ? said : null;
+    return { path: statSync(said).isFile() ? said : null, reason: null };
   } catch {
-    return null;
+    return { path: null, reason: `${said} was not written` };
   }
 }
 
@@ -174,7 +184,17 @@ export function clipboardFile(env = process.env, run = spawnSync, platform = pro
       }
     }
   }
-  return clipboardImage(env, run, platform);
+  const image = clipboardImage(env, run, platform);
+  if (image?.path) return image.path;
+  lastClipboardReason = image?.reason ?? null;
+  return null;
+}
+
+let lastClipboardReason = null;
+
+/** Why the last clipboard read came up empty — for \`pp upload --explain\`. */
+export function clipboardReason() {
+  return lastClipboardReason;
 }
 
 /**

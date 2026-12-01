@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { clipboardFile, clipboardProbes, pasteText } from "../src/files.js";
+import { clipboardFile, clipboardImage, clipboardProbes, pasteText } from "../src/files.js";
 
 function fakeRun(table) {
   return (command, args) => {
@@ -90,4 +90,32 @@ test("an image copied as data becomes a temp png (macOS)", () => {
 test("no image data, no file: null (not an empty string)", () => {
   const run = (command, args) => (args.includes("JavaScript") ? { status: 0, stdout: "none\n", stderr: "" } : { status: 1, stdout: "", stderr: "" });
   assert.equal(clipboardFile({ HOME: "/tmp", TMPDIR: "/tmp" }, run, "darwin"), null);
+});
+
+test("an image on the clipboard becomes a file we can upload", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-clip-"));
+  const saved = join(dir, "clip-123.png");
+  writeFileSync(saved, "png");
+  const env = { HOME: "/home/me", TMPDIR: dir };
+  const ran = [];
+  const run = (command, args) => {
+    ran.push([command, ...args].join(" "));
+    if (command === "osascript" && args.includes("JavaScript")) return { status: 0, stdout: `${saved}\n` };
+    return { status: 0, stdout: "" };
+  };
+  // the probe says "no file", so the image branch has to answer
+  const wrote = [];
+  const path = clipboardFile(env, (command, args, options) => {
+    const out = run(command, args, options);
+    if (command === "osascript" && args.includes("JavaScript")) wrote.push(out.stdout.trim());
+    return out;
+  }, "darwin");
+  assert.equal(path, saved);
+  assert.ok(wrote.length >= 1);
+});
+
+test("an image probe that fails says why, instead of pretending there was nothing", () => {
+  const image = clipboardImage({ TMPDIR: "/tmp" }, () => ({ status: 0, stdout: "none:types=public.utf8-plain-text\n" }), "darwin");
+  assert.equal(image.path, null);
+  assert.match(image.reason, /public\.utf8-plain-text/);
 });

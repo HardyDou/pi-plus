@@ -117,7 +117,7 @@ import {
   stripAnsi,
   truncateWidth,
 } from "./tui.js";
-import { clipboardFile, clipboardProbes, dropLocal, dropRemote, FileError, pastedPath, pasteText, writeClipboard } from "./files.js";
+import { clipboardFile, clipboardImage, clipboardProbes, clipboardReason, dropLocal, dropRemote, FileError, pastedPath, pasteText, writeClipboard } from "./files.js";
 import { uploadFile, uploadSettings } from "./upload.js";
 import { ageOf, listPiSessions } from "./pi-sessions.js";
 import { parseYaml } from "./yaml.js";
@@ -4044,6 +4044,8 @@ export async function cmdUpload(config, options, ui) {
       const said = result.error ? `error: ${result.error.message}` : String(result.stdout ?? "").trim() || `(nothing) status ${result.status}`;
       ui.out(`${command.padEnd(10)} ${said.split("\n").slice(0, 2).join(" / ")}`);
     }
+    const image = clipboardImage();
+    ui.out(`${"image".padEnd(10)} ${image.path ?? `(none) ${image.reason ?? ""}`}`);
   }
   const file = named ?? (options.clipboard ? clipboardFile() : null);
   if (!file) {
@@ -4060,7 +4062,8 @@ export async function cmdUpload(config, options, ui) {
           return;
         }
       }
-      ui.error("no file on the clipboard — copy a file in Finder first (an actual file, not its name)");
+      const why = clipboardReason();
+      ui.error(`no file or image on the clipboard${why ? ` — ${why}` : ""}`);
       ui.out(ui.paint("dim", "pp upload --clipboard --explain says what each clipboard tool returned"));
     }
     process.exit(2);
