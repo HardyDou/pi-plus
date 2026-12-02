@@ -102,6 +102,24 @@ test("a restore records itself, with how many sessions landed", () => {
 });
 
 /** The incident itself: restarting one session must leave the config alone. */
+/** Deleting a session must leave the way back in the audit, not in someone's memory. */
+test("pp rm writes the pi session it detached into the audit", () => {
+  const { dir, path, env } = scratch();
+  const id = "01a2327b-023d-710b-b506-6a26560c3a98";
+  writeFileSync(path, `version: 1\nsessions:\n  - name: a\n    cwd: /tmp\n    pi_session: ${id}\n  - name: b\n    cwd: /tmp\n`);
+  const socket = `pp-loss-${process.pid}`;
+  const pp = (args) => spawnSync(process.execPath, [BIN, "-c", path, "--socket", socket, ...args], { encoding: "utf8", env });
+  try {
+    const rm = pp(["rm", "a", "--force"]);
+    assert.equal(rm.status, 0, `rm exited ${rm.status}: ${rm.stderr}`);
+    const log = readFileSync(join(env.XDG_STATE_HOME, "pi-plus", "audit.log"), "utf8");
+    assert.match(log, new RegExp(`resume: a=${id}`), "the config entry is gone; the conversation id has to survive somewhere");
+  } finally {
+    spawnSync("tmux", ["-L", socket, "kill-server"], { encoding: "utf8" });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("restarting one session leaves every other session in the config", () => {
   const { dir, path, env } = scratch();
   const socket = `pp-loss-${process.pid}`;

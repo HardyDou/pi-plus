@@ -8,7 +8,7 @@
 
 ## 0.86.14（未发布）
 
-`d25d097`（版本号）加之后 8 个提交。
+`d25d097`（版本号）加之后 9 个提交。
 
 ### P1 — `pp node ls --group y` 之后，`pp node 1` 登到另一台机器
 
@@ -33,3 +33,4 @@
 - `test/docsverbs.test.js` 扩到扫描 `src/**/*.js` 的字符串字面量，杀掉"建议用户运行已删除命令"的整类问题。`59fc136` `9cbcee1`
 - `pp cron add` 在没有 tick 的机器上会警告"这条任务永远不会被触发"。`3bc9442`
 - 配置写入守卫：一次写入丢掉一个没被点名的会话时回滚并报错；`pp rename` 补上审计；`test/auditpath.test.js` 断言配置只有一个写入路径。`1cb6b49` `a927ed9`
+- `pp rm` 删掉的会话在审计里留下回家的路：`detail` 追加 `resume: <name>=<pi_session>`，输出里也给出 `pp new <name> --save` + `pp bind <name> --id <id>`。此前删掉条目就只剩 pi 自己的会话文件，而 id 只存在于被删的那一行里。

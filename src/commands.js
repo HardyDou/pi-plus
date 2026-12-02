@@ -1437,11 +1437,17 @@ async function cmdRm(config, options, ui) {
       running ? "tmux session" : "no tmux session",
       dropEntry ? (gone ? "config entry" : "no config entry") : "config entry kept",
     ];
+    if (session.piSession) bits.push(`resume: pp new ${session.name} --save, then pp bind ${session.name} --id ${session.piSession}`);
     ui.info(`${ui.paint("red", label)} ${session.tmuxName}  ${ui.paint("dim", `(${bits.join(", ")})`)}`);
   }
 
+  // The entry is about to be gone; its pi conversation is not. Put the way back
+  // in the audit line too, which outlives this terminal.
+  const resumable = target
+    .filter((row) => row.session.piSession)
+    .map((row) => `${row.session.name}=${row.session.piSession}`);
   note(drained.length ? "rm.forced" : "rm", target.map((row) => row.session.name).join(","), {
-    detail: `${killed} killed, ${removed} config entr${removed === 1 ? "y" : "ies"} deleted`,
+    detail: `${killed} killed, ${removed} config entr${removed === 1 ? "y" : "ies"} deleted${resumable.length ? `; resume: ${resumable.join(",")}` : ""}`,
     result: options.force ? "force" : "ok",
     dryRun: options.dryRun,
   });
