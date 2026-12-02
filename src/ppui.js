@@ -5,8 +5,25 @@
  * starting pi or tmux.
  */
 
+import { decodeFields } from "./tmux.js";
+
 /** Field separator used when asking tmux for machine-readable output. */
 export const SEP = "\u001f";
+
+/**
+ * Split `tmux -F` output into rows of columns.
+ *
+ * tmux 3.4 escapes the separator byte in `-F` output as the four literal
+ * characters `\037`; tmux 3.6 passes 0x1f through. Undo the escaping first, or
+ * every column lands in the first one (`/pp-ls` showed names like
+ * `ceo\0371\0371\0371796182933` and never matched a session).
+ */
+export function parseRows(output) {
+  return decodeFields(output ?? "")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => line.split(SEP));
+}
 
 /**
  * Parse the `TMUX` environment variable: `<socket-path>,<server-pid>,<session-index>`.

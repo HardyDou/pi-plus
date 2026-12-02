@@ -33,6 +33,7 @@ import {
   formatStatusLines,
   matchSessionName,
   parsePeekArgs,
+  parseRows,
   parseTmuxEnv,
   pickClient,
   sessionNameFromLabel,
@@ -70,11 +71,9 @@ async function tmux(args) {
   }
 }
 
+// tmux 3.4 escapes the field separator in `-F` output; parseRows undoes it.
 function toRows(output) {
-  return String(output ?? "")
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => line.split(SEP));
+  return parseRows(output);
 }
 
 async function currentSession() {

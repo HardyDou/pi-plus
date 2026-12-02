@@ -6,6 +6,7 @@ import {
   formatStatusLines,
   matchSessionName,
   parsePeekArgs,
+  parseRows,
   parseTmuxEnv,
   pickClient,
   sessionNameFromLabel,
@@ -112,4 +113,30 @@ test("formatStatusLines aligns labels and drops empty values", () => {
     "cwd        /data/work/x",
     "remote-pi  backend  (/data/work/x@backend, relay on)",
   ]);
+});
+
+// tmux 3.4 (common on servers) escapes the 0x1f separator in `-F` output as the
+// four literal characters `\037`; tmux 3.6 passes the byte through. Without the
+// decode every column lands in the first one, so `/pp-ls` showed
+// `ceo\0371\0371\0371796182933` and Enter never switched (no session matched).
+test("parseRows undoes tmux 3.4's \\037 escaping and keeps 3.6 raw separators", () => {
+  assert.deepEqual(parseRows("a\\0371\\0372\\03717"), [["a", "1", "2", "17"]]);
+  assert.deepEqual(parseRows("a\u001f1\u001f2\u001f17"), [["a", "1", "2", "17"]]);
+  assert.deepEqual(parseRows("a\\0371\nb\\0370\n\n"), [["a", "1"], ["b", "0"]]);
+  assert.deepEqual(parseRows(null), []);
+  assert.deepEqual(parseRows(""), []);
+});
+
+test("a tmux 3.4 row yields a name sessionNameFromLabel can match", () => {
+  const [row] = parseRows("ceo\\0371\\0371\\0371796183175");
+  const info = {
+    name: row[0],
+    attached: Number(row[1]),
+    windows: Number(row[2]),
+    activity: Number(row[3]),
+    path: "/data/work/hardy/Note",
+    current: true,
+  };
+  assert.equal(info.name, "ceo");
+  assert.equal(sessionNameFromLabel(formatSessionLabel(info)), "ceo");
 });
