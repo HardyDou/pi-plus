@@ -85,11 +85,17 @@ ways across, cheapest first.
 [configuration](configuration.md) — then bind a key in iTerm2:
 
 `Settings → Keys → Key Bindings → +` · shortcut `⌘⇧V` · action **Run Coprocess** ·
-command `pp upload --clipboard --bare`
+command `pp upload --clipboard --or-text --ask --bare`
 
-Copy a file in Finder, press `⌘⇧V`, and the session's input line gets the URL.
-Nothing is pasted into the terminal, so the paste guard never fires. If the
-coprocess cannot find `pp`, use the absolute path (`which pp`).
+Copy a file in Finder, press `⌘⇧V`: a dialog asks whether to upload; on Upload
+the clipboard becomes the URL and the session's input line gets it. Plain text
+passes through unchanged — the key is a paste that uploads on request. Nothing
+watches the clipboard in the background, so a screenshot stays a screenshot
+until you press the key.
+
+The coprocess runs with a minimal `PATH`, where `pp` is Perl's PAR packager
+(`/usr/bin/pp5.34`) — hence `Unknown option: clipboard`. Use the absolute path:
+`$(npm prefix -g)/bin/pp`, e.g. `/opt/homebrew/bin/pp`.
 
 **2. One command.** `pp paste pp` — the file on the clipboard, the session
 named `pp`. Same result, one line typed.

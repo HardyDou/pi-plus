@@ -283,6 +283,18 @@ export function pastedPath(chunk, { exists = (path) => existsSync(path), home = 
   return expanded;
 }
 
+/**
+ * Ask before an upload a key press started. Only macOS can put a dialog on the
+ * screen; on other platforms the key press is the consent.
+ */
+export function confirmUpload(file, { run = spawnSync, platform = process.platform } = {}) {
+  if (platform !== "darwin") return true;
+  const name = basename(file).replace(/["\\]/g, "");
+  const script = `display dialog "Upload ${name}?" buttons {"Cancel", "Upload"} default button "Upload" with title "pp"`;
+  const result = run("osascript", ["-e", script], { encoding: "utf8", timeout: 60000 });
+  return !result.error && result.status === 0;
+}
+
 /** Put text on the clipboard, so the next paste is already the right thing. */
 export function writeClipboard(text, env = process.env, run = spawnSync) {
   // pbcopy, not `osascript set the clipboard to "..."`: AppleScript coerces a

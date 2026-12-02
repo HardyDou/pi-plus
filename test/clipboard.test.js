@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { clipboardFile, clipboardImage, clipboardProbes, pasteText } from "../src/files.js";
+import { clipboardFile, clipboardImage, clipboardProbes, confirmUpload, pasteText } from "../src/files.js";
 
 function fakeRun(table) {
   return (command, args) => {
@@ -118,4 +118,20 @@ test("an image probe that fails says why, instead of pretending there was nothin
   const image = clipboardImage({ TMPDIR: "/tmp" }, () => ({ status: 0, stdout: "none:types=public.utf8-plain-text\n" }), "darwin");
   assert.equal(image.path, null);
   assert.match(image.reason, /public\.utf8-plain-text/);
+});
+
+test("the upload dialog only appears on macOS, and only Upload says yes", () => {
+  const never = () => {
+    throw new Error("must not run a dialog here");
+  };
+  assert.equal(confirmUpload("/tmp/shot.png", { platform: "linux", run: never }), true);
+  const asked = [];
+  const ok = (cmd, args) => {
+    asked.push(`${cmd} ${args.join(" ")}`);
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  assert.equal(confirmUpload("/tmp/shot.png", { platform: "darwin", run: ok }), true);
+  assert.match(asked[0], /osascript -e display dialog "Upload shot\.png\?"/);
+  const cancelled = () => ({ status: 1, stdout: "", stderr: "User canceled." });
+  assert.equal(confirmUpload("/tmp/shot.png", { platform: "darwin", run: cancelled }), false);
 });

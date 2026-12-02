@@ -38,7 +38,7 @@ import {
 import { contentSignature, hasEditor, isRule, lastActionLine, looksBusy, parseSessionLines, resolveExecutable, SESSION_QUERY, Tmux } from "./tmux.js";
 import { authSummary, CONFIG_DUMP, nodeTarget, normalizeNode, NodeError, parseProbe, parseSshConfig, PROBE_SCRIPT,
   TODO_DUMP, removeNodeFromFile, renderNodeBlock, runOnNode, runOnNodeAsync, sshInvocation, tightenConfigMode, upsertNodeInFile } from "./nodes.js";
-import { installAutostart, uninstallAutostart, autostartState, autostartKind, clipUnitPath, describeAutostart, isWsl, launchAgentPath, renderClipUnit, systemdUserDir } from "./autostart.js";
+import { installAutostart, uninstallAutostart, autostartState, autostartKind, describeAutostart, isWsl, launchAgentPath, systemdUserDir } from "./autostart.js";
 import { describeStateFiles, inspectStateFiles, quarantineStateFile } from "./selfcheck.js";
 import {
   activityOf,
@@ -117,7 +117,7 @@ import {
   stripAnsi,
   truncateWidth,
 } from "./tui.js";
-import { clipboardFile, clipboardImage, clipboardProbes, clipboardReason, dropLocal, dropRemote, FileError, pastedPath, pasteText, writeClipboard } from "./files.js";
+import { clipboardFile, clipboardImage, clipboardProbes, clipboardReason, confirmUpload, dropLocal, dropRemote, FileError, pastedPath, pasteText, writeClipboard } from "./files.js";
 import { uploadFile, uploadSettings } from "./upload.js";
 import { ageOf, listPiSessions } from "./pi-sessions.js";
 import { parseYaml } from "./yaml.js";
@@ -4049,7 +4049,7 @@ export async function cmdUpload(config, options, ui) {
   }
   if (!named && !options.clipboard) {
     // No file and no clipboard: that is a usage error, not a clipboard one.
-    ui.error('usage: pp upload "<file>" [--json] [--clipboard] [--bare]');
+    ui.error('usage: pp upload "<file>" [--json] [--clipboard] [--bare] [--ask]');
     process.exit(2);
   }
   const file = named ?? clipboardFile();
@@ -4073,6 +4073,9 @@ export async function cmdUpload(config, options, ui) {
     }
     process.exit(2);
   }
+  // `--ask` is for a key binding: the dialog is the yes/no the key press does
+  // not give, and Cancel must leave the clipboard exactly as it was.
+  if (options.ask && !confirmUpload(file)) return;
   try {
     const shown = await uploadFile(file, host);
     if (options.json) {
@@ -5846,43 +5849,6 @@ function scriptPath(options = {}) {
   return options.scriptPath ?? resolve(process.argv[1]);
 }
 
-/**
- * Start the clipboard watcher as a background unit (launchd on macOS, systemd
- * elsewhere). It is the difference between "run a command per file" and "copy
- * the file".
- */
-function installClipWatcher({ scriptPath, configPath }) {
-  try {
-    // A machine with no clipboard tool has nothing to watch; installing a unit
-    // that fails every second is worse than not installing it.
-    const probe = spawnSync("sh", ["-c", "command -v osascript || command -v wl-paste || command -v xclip"], { encoding: "utf8" });
-    if (probe.status !== 0) return { ok: false, path: null, problem: "this machine has no clipboard tool (osascript/wl-paste/xclip)" };
-    // A headless box has xclip installed and no clipboard at all: nothing to watch.
-    if (process.platform !== "darwin" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
-      return { ok: false, path: null, problem: "no desktop session here (DISPLAY/WAYLAND_DISPLAY unset) — nothing to watch" };
-    }
-    const path = clipUnitPath();
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, renderClipUnit({ scriptPath, configPath }));
-    const kind = autostartKind();
-    const outcome = kind === "launchd"
-      ? spawnSync("launchctl", ["load", "-w", path], { encoding: "utf8" })
-      : spawnSync("systemctl", ["--user", "enable", "--now", "pi-plus-clip.service"], { encoding: "utf8" });
-    if (outcome.error) return { ok: false, path, problem: outcome.error.message };
-    if (outcome.status !== 0) return { ok: false, path, problem: String(outcome.stderr ?? "").trim().split("\n")[0] || `exit ${outcome.status}` };
-    // Loading a unit that is already running keeps the process — and the old
-    // code in its memory. After an upgrade the watcher has to be restarted, or
-    // people spend an evening testing the previous version.
-    const uid = typeof process.getuid === "function" ? process.getuid() : "";
-    const restarted = kind === "launchd"
-      ? spawnSync("launchctl", ["kickstart", "-k", `gui/${uid}/com.pi-plus.clip`], { encoding: "utf8" })
-      : spawnSync("systemctl", ["--user", "restart", "pi-plus-clip.service"], { encoding: "utf8" });
-    return { ok: true, path, restarted: !restarted.error && restarted.status === 0 };
-  } catch (error) {
-    return { ok: false, path: null, problem: error?.message ?? String(error) };
-  }
-}
-
 function cmdInstall(config, options, ui) {
   const scriptPath_ = scriptPath(options);
   const watch = options.watch === true ? 300 : Number(options.watch) || 0;
@@ -5890,10 +5856,9 @@ function cmdInstall(config, options, ui) {
     ui.error("--watch interval must be at least 30 seconds");
     process.exit(2);
   }
-  // With a host configured, a copied file becomes a link only if something is
-  // watching the clipboard — so installing pp installs that too, and nobody has
-  // to remember `pp clip`.
-  const clipWanted = Boolean(uploadSettings(config)) && options.clip !== false && !options.print && !options.dryRun;
+  // Nothing watches the clipboard here: a background uploader rewrote every
+  // copied screenshot into a URL, so the upload now happens on a key press
+  // (pp upload --clipboard --or-text) and asks first.
   const result = installAutostart({
     scriptPath: scriptPath_,
     configPath: config.path,
@@ -5909,15 +5874,6 @@ function cmdInstall(config, options, ui) {
   if (options.dryRun) {
     ui.info(`\n[dry-run] nothing written; would install ${result.kind} autostart for ${config.path}`);
     return;
-  }
-  if (clipWanted) {
-    const clip = installClipWatcher({ scriptPath: scriptPath_, configPath: config.path });
-    if (clip.ok) ui.info(`installed ${clip.path} — a copied file becomes a link, no command needed`);
-    if (clip.ok && clip.restarted === false) {
-      ui.warn("the watcher did not restart — run: launchctl kickstart -k gui/$(id -u)/com.pi-plus.clip  (systemctl --user restart pi-plus-clip on linux)");
-    }
-    else if (String(clip.problem ?? "").startsWith("no desktop session")) ui.out(ui.paint("dim", "no clipboard to watch here (headless) — skipped"));
-    else ui.warn(`the clipboard watcher was not installed: ${clip.problem ?? "unknown reason"}`);
   }
   if (result.kind === "systemd") {
     ui.info(`installed ${result.servicePath}`);

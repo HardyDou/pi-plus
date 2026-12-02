@@ -213,62 +213,6 @@ export function clipUnitPath(env = process.env) {
   return join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "systemd", "user", "pi-plus-clip.service");
 }
 
-/**
- * The unit that keeps the clipboard watcher alive.
- *
- * It exists only when an upload host is configured: then a copied file becomes a
- * link with no command typed, which is the whole point of installing it.
- */
-export function renderClipUnit({ scriptPath, configPath, env = process.env } = {}) {
-  const path = buildServicePath(scriptPath, env);
-  if (autostartKind(env) === "launchd") {
-    const log = join(env.HOME || homedir(), "Library", "Logs", "pi-plus-clip.log");
-    return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.pi-plus.clip</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/usr/bin/env</string>
-    <string>node</string>
-    <string>${xmlEscape(scriptPath)}</string>
-    <string>clip</string>
-    <string>--config</string>
-    <string>${xmlEscape(configPath)}</string>
-    <string>--interval</string>
-    <string>300</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>PATH</key><string>${xmlEscape(path)}</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>${xmlEscape(log)}</string>
-  <key>StandardErrorPath</key><string>${xmlEscape(log)}</string>
-</dict>
-</plist>
-`;
-  }
-  return `[Unit]
-Description=pi-plus clipboard watcher (copied file -> link)
-After=network.target
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/env node ${scriptPath} clip --config ${configPath} --interval 300
-Restart=always
-RestartSec=5
-Environment=PATH=${path}
-KillMode=none
-
-[Install]
-WantedBy=default.target
-`;
-}
-
 export function autostartState(kind = autostartKind()) {
   if (kind === "systemd") {
     const unitName = serviceName();
@@ -431,6 +375,7 @@ export function installAutostart({ scriptPath, configPath, watch = false, print 
 
 export function uninstallAutostart({ dryRun = false } = {}) {
   const kind = autostartKind();
+  const clipPath = clipUnitPath();
   if (kind === "systemd") {
     const dir = systemdUserDir();
     const unitName = serviceName();
@@ -439,22 +384,29 @@ export function uninstallAutostart({ dryRun = false } = {}) {
     if (!dryRun) {
       run("systemctl", ["--user", "disable", "--now", `${serviceName()}.timer`], { allowFailure: true });
       run("systemctl", ["--user", "disable", "--now", `${serviceName()}.service`], { allowFailure: true });
-      for (const p of [servicePath, timerPath]) {
+      // Older versions installed this one; leaving it behind keeps rewriting the
+      // clipboard after `pp uninstall` said it was gone.
+      run("systemctl", ["--user", "disable", "--now", "pi-plus-clip.service"], { allowFailure: true });
+      for (const p of [servicePath, timerPath, clipPath]) {
         if (existsSync(p)) rmSync(p, { force: true });
       }
       run("systemctl", ["--user", "daemon-reload"], { allowFailure: true });
     }
-    return { kind, removed: [servicePath, timerPath], dryRun };
+    return { kind, removed: [servicePath, timerPath, clipPath], dryRun };
   }
-  if (kind === "darwin") {
+  if (kind === "launchd") {
     const plistPath = launchAgentPath();
     if (!dryRun) {
       run("launchctl", ["unload", plistPath], { allowFailure: true });
       const uid = typeof process.getuid === "function" ? process.getuid() : "";
       run("launchctl", ["bootout", `gui/${uid}`, plistPath], { allowFailure: true });
-      if (existsSync(plistPath)) rmSync(plistPath, { force: true });
+      run("launchctl", ["unload", clipPath], { allowFailure: true });
+      run("launchctl", ["bootout", `gui/${uid}`, clipPath], { allowFailure: true });
+      for (const p of [plistPath, clipPath]) {
+        if (existsSync(p)) rmSync(p, { force: true });
+      }
     }
-    return { kind, removed: [plistPath], dryRun };
+    return { kind, removed: [plistPath, clipPath], dryRun };
   }
   throw new Error(`no autostart support for platform ${process.platform}`);
 }

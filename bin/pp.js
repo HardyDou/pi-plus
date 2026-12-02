@@ -62,6 +62,9 @@ function parseArgs(argv) {
     case "--or-text":
       options.orText = true;
       break;
+    case "--ask":
+      options.ask = true;
+      break;
     case "--explain":
       options.explain = true;
       break;
