@@ -37,6 +37,17 @@ function fieldsOf(entry) {
   return flat;
 }
 
+/** The session names in a config text, or null when it does not parse. */
+export function sessionNames(text) {
+  let doc = null;
+  try {
+    doc = parseYaml(text ?? "");
+  } catch {
+    return null;
+  }
+  return [...entries(doc, "sessions").keys()];
+}
+
 /**
  * @returns {{ total: number, lines: string[] }} — `total` counts every change,
  *   `lines` is the human-readable head of the list.

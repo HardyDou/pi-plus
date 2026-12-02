@@ -1,5 +1,5 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, statfsSync, writeFileSync } from "node:fs";
-import { configChanges } from "./configdiff.js";
+import { configChanges, sessionNames } from "./configdiff.js";
 import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import {
@@ -483,6 +483,15 @@ function readConfigText(path) {
   }
 }
 
+/** Sessions in `after` that were in `before` and that the command did not name. */
+function sessionsLost(before, after, target) {
+  const was = sessionNames(before);
+  const now = sessionNames(after);
+  if (!was || !now) return [];
+  const named = new Set(String(target ?? "").split(",").map((name) => name.trim()).filter(Boolean));
+  return was.filter((name) => !now.includes(name) && !named.has(name));
+}
+
 /**
  * Run a config write and record what it actually changed.
  *
@@ -508,6 +517,17 @@ export function auditedWrite({ config, action, target, node = null, dryRun = fal
   }
   const after = readConfigText(config.path);
   if (after === null || after === before) return result;
+  // A write may change fields, add a session, or remove the one it names. It may
+  // not quietly drop a different one: on 2026-12-02 `ops-01` left this file with
+  // no audit line and no error, and a config that loses sessions silently is a
+  // config nobody can trust. `pp rm` names its target, so it passes.
+  const lost = sessionsLost(before, after, target);
+  if (lost.length) {
+    writeFileSync(config.path, before);
+    const failure = new Error(`the edit would have deleted ${lost.join(", ")} — the previous config is back`);
+    failure.rolledBack = true;
+    throw failure;
+  }
   const { total, lines } = configChanges(before, after);
   if (!total) return result;
   note(action, target, {
@@ -4305,7 +4325,11 @@ export async function cmdRename(config, options, ui) {
     }
   }
 
-  const file = renameSessionInFile(config.path, session.name, newName);
+  // a rename drops one name and adds another: it is a config write like any
+  // other, so it goes through the audited path (and its rollback)
+  const file = auditedWrite({ config, action: "config.changed", target: `${session.name},${newName}` }, () =>
+    renameSessionInFile(config.path, session.name, newName),
+  );
   const todos = readTodos();
   let movedTodos = 0;
   for (const todo of todos) {

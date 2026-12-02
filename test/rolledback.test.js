@@ -7,6 +7,10 @@ import { auditedWrite } from "../src/commands.js";
 
 const GOOD = "version: 1\nsessions:\n  - name: a\n    cwd: /tmp\n";
 
+// these writes are audited, and the audit log is a real file: point it at a
+// scratch directory or every `npm test` adds a line to the operator's trail
+process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), "pp-write-state-"));
+
 test("an edit that produces an unreadable config is rolled back", () => {
   const dir = mkdtempSync(join(tmpdir(), "pp-write-"));
   const path = join(dir, "plus.yml");
