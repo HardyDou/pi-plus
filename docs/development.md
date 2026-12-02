@@ -60,6 +60,7 @@ tmux -L pdev kill-server
 - **help 文本不要手写两份**：命令、选项、示例都写进 `src/help.js` 的 `COMMANDS`，`renderOverview` / `renderCommandHelp` 自动生成，`test/help.test.js` 会检查覆盖是否完整。
 - **新增配置字段**：加进 `SESSION_KEYS`（否则出现 `unknown key` 警告）、在 `normalizeSession` 里解析、更新 `docs/configuration.md` 的字段表、补一条 `test/config.test.js`。
 - **改行为要改文档**：README 的生命周期表、`docs/` 对应章节、`src/help.js` 的备注，三处一致。
+- **打印带编号的列表 + 用编号回指**：编号必须由同一个函数产生（会话是 `sessionList()`，节点是 `config.nodes` 的下标），显示和解析都从它取下标；显示侧的排序/过滤只许移动行，不许重新发号。反过来写就是"编号指着同一张表、解析指着另一张表"——2026-12-02 一天里在 `pp todo`、`pp ls`、`pp node ls` 上错了三次，其中 `pp node ls --group` 会静默登到另一台机器。`test/numbers.test.js` 锁住这两条。
 - 配置解析一定要「宽进严出」：未知键警告但不失败，非法值报错并指出字段名。
 
 ## 测试
@@ -129,9 +130,9 @@ gh release create v$(node -p "require('./package.json').version") --generate-not
 
 ### 版本号与台账
 
-版本号发出去之前，"它包含哪些提交"没有对外承诺，所以不要为了好看多 bump 一个：改版本那一条提交之后又合入的改动，要么当次 bump，要么在这里写明归入哪个未发布版本——否则下一个人看到版本号后面还挂着几个提交，会以为它们没进去。
+版本号发出去之前，"它包含哪些提交"没有对外承诺，所以不要为了好看多 bump 一个：改版本那一条提交之后又合入的改动，要么当次 bump，要么在 `CHANGELOG.md` 里写明归入哪个未发布版本——否则下一个人看到版本号后面还挂着几个提交，会以为它们没进去。
 
-> 0.86.14（未发布）= `d25d097`（版本号）+ 之后 5 个提交（`59fc136` 第一屏、`3bc9442` cron add 检查、`1cb6b49` 写入丢会话守卫、`a927ed9` 写入单一路径断言、`9cbcee1` 扫描扩到 `src/**`），共 9 条改动。发布前不再 bump；发布后又合入新改动，才 bump 到 0.86.15。
+`CHANGELOG.md` 是每个版本改了什么、哪一条严重的唯一台账（`0.86.14` 目前仍未发布）。发布前不再 bump；发布后又合入新改动，才 bump 到 `0.86.15`。
 
 ## 常见坑（代码层面）
 
