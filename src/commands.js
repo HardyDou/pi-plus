@@ -484,6 +484,17 @@ function readConfigText(path) {
 }
 
 /** Sessions in `after` that were in `before` and that the command did not name. */
+/**
+ * The sessions that a write dropped without being asked to: `before` minus
+ * `after`, minus everything named in `target`.
+ *
+ * The assumption, stated here so nobody has to guess it later: one write touches
+ * only the sessions its command named. A command that really must rewrite the
+ * whole file (a bulk import, a restore) has to say so in `target` first — and a
+ * command that widens `target` to every session just to get past this guard has
+ * switched the guard off for its own writes, which is the thing to catch in
+ * review, not to do.
+ */
 function sessionsLost(before, after, target) {
   const was = sessionNames(before);
   const now = sessionNames(after);
@@ -727,7 +738,11 @@ export function saveNewSession(configPath, session, ui) {
     mkdirSync(dirname(configPath), { recursive: true });
     body = `version: 1\nsessions:\n${entry}\n`;
   }
-  writeFileSync(configPath, body, "utf8");
+  // a whole-file write is still a config write: it is audited, and the guard in
+  // auditedWrite refuses it if it would drop a session this command did not name
+  auditedWrite({ config: { path: configPath }, action: "config.changed", target: session.name }, () =>
+    writeFileSync(configPath, body, "utf8"),
+  );
   ui.info(`saved to ${configPath}`);
 }
 

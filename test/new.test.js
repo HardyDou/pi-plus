@@ -4,6 +4,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// saveNewSession is audited, and the audit log is a real file: keep the suite
+// out of the operator's state directory (same reason as test/rolledback.test.js)
+process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), "pp-new-state-"));
+
 import { SAFE_TMUX_NAME, diffLines, saveNewSession, tmuxSafeName } from "../src/commands.js";
 import { loadConfig } from "../src/config.js";
 

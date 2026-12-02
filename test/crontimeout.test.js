@@ -6,6 +6,10 @@ import test from "node:test";
 
 import { COMMAND_TIMEOUT_SECONDS, deliverJob } from "../src/commands.js";
 
+// recordRun writes the job's history to the real state directory unless it is
+// told otherwise; PP_TEST_STATE was never set, so every run wrote cron.json
+process.env.PP_TEST_STATE ??= mkdtempSync(join(tmpdir(), "pp-timeout-state-"));
+
 const withState = (fn) => {
   const dir = mkdtempSync(join(tmpdir(), "pp-timeout-"));
   try {
