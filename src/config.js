@@ -704,18 +704,25 @@ export function buildSessionArgv(session) {
  * Resolve a session reference from the CLI: exact name/tmux name first, then a
  * 1-based index in config order (the `#` column from `pp ls`).
  */
+/**
+ * The order a bare number means. `pp ls` numbers its rows from this list, so a
+ * `#` printed by one command is the same session to every other one.
+ */
+export function sessionList(config) {
+  return config.sort === "name"
+    ? [...config.sessions].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }))
+    : config.sessions;
+}
+
 export function resolveSessionRef(config, ref) {
   const value = String(ref);
   const exact = config.sessions.find((s) => s.name === value || s.tmuxName === value);
   if (exact) return exact;
   if (!/^\d+$/.test(value)) return null;
   const index = Number(value);
-  // A number has to mean the row you are looking at. `pp ls` prints the list in
-  // `sort:` order, so `pp attach 3` reads the same list the same way; without a
-  // sort it is the config order, which is what the table shows too.
-  const listed = config.sort === "name"
-    ? [...config.sessions].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }))
-    : config.sessions;
+  // `pp ls --sort role` changes which row is printed first; it must not change
+  // which session `3` is, or the number is a trap.
+  const listed = sessionList(config);
   return index >= 1 && index <= listed.length ? listed[index - 1] : null;
 }
 

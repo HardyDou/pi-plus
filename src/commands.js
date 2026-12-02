@@ -12,6 +12,7 @@ import {
   resolve,
   splitCommand,
   resolveSessionRef,
+  sessionList,
   roleOf,
   dutyOf,
   removeSessionFromFile,
@@ -1598,8 +1599,10 @@ async function printNodes(config, options, ui) {
   }
   const headers = ["#", "NODE", ...(showGroup ? ["GROUP"] : []), "TARGET", "PORT", "AUTH", "LIVE", "CONFIG", "NOTE"];
   const at = (name) => headers.indexOf(name);
-  const table = nodes.map((node, i) => [
-    String(i + 1),
+  // `pp node 2` numbers the full list, so a filtered view shows the numbers it
+  // would answer to, never a fresh 1,2,3 over the rows that survived.
+  const table = nodes.map((node) => [
+    String((config?.nodes ?? []).indexOf(node) + 1),
     `${node.guarded ? "!" : ""}${node.drained ? "~" : ""}${node.name}`,
     ...(showGroup ? [node.group || "-"] : []),
     nodeTarget(node),
@@ -2461,9 +2464,12 @@ async function cmdStatus(config, options, ui) {
     }
     return tail ? `…/${tail}` : `…${text.slice(-Math.max(1, width - 1))}`;
   };
-  // The number must match the row it sits on: with `sort: name` a config-order
-  // column reads 1,2,3,4,5,8,6,7,9 and looks like broken data.
-  const numbered = shown.map((row, i) => ({ ...row, index: i + 1 }));
+  // The number is an address, not decoration: `pp attach 3` resolves `3` with
+  // `sessionList`, so a row shows the number that points back at it. `--sort
+  // role` therefore prints 2,1,3 rather than 1,2,3 under the wrong names, and
+  // a session that is running but not in the config has no number at all.
+  const numbers = new Map(sessionList(config).map((session, i) => [session.name, String(i + 1)]));
+  const numbered = shown.map((row) => ({ ...row, index: numbers.get(row.name) ?? "—" }));
   const table = numbered.map((r) => [
     String(r.index),
     r.name,
