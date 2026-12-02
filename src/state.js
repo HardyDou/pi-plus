@@ -73,7 +73,7 @@ export function stoppedSessions(configPath, env = process.env) {
 }
 
 /**
- * Who started this session last, and why. `pp audit` already answers that for
+ * Who started this session last, and why. the state file already answers that for
  * the whole machine, but at 3am the question is about one session: did it come
  * back by itself (autostart, `--heal`, `--drift`) or did somebody touch it?
  */

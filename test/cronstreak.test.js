@@ -36,6 +36,6 @@ test("a long wait becomes a step, a short one does not", () => {
   const steps = planSteps({ deferred: waiting });
   assert.equal(steps.length, 1);
   assert.match(steps[0].title, /aaaaaa has been waiting on api for 2h/);
-  assert.equal(steps[0].command, "pp why aaaaaa");
+  assert.equal(steps[0].command, "pp cron ls");
   assert.deepEqual(planSteps({}), []);
 });

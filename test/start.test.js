@@ -24,7 +24,7 @@ test("a quiet fleet says so, in three lines", () => {
 });
 
 test("each kind of trouble gets a word, without a paragraph", () => {
-  assert.match(startSummary({ ...base, running: 7, off: 2 }).verdict, /^2 off — pp plan orders them$/);
+  assert.match(startSummary({ ...base, running: 7, off: 2 }).verdict, /^2 off — pp status --wide shows them$/);
   assert.match(startSummary({ ...base, running: 8, stopped: 1 }).verdict, /1 stopped by hand/);
   assert.match(startSummary({ ...base, unmanaged: 1 }).verdict, /1 unmanaged/);
   assert.match(startSummary({ ...base, cronLate: 1 }).verdict, /1 cron behind/);

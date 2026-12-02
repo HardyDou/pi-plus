@@ -47,7 +47,7 @@ test("a failing command keeps the tail of what it said", async () => {
   const { recordRun } = await import("../src/cron.js");
   const job = { id: "abc123", action: "command", command: "x", schedule: { kind: "every", every: 60 }, runs: 0 };
   recordRun(job, result.status, { output: result.output, env: { ...process.env, XDG_STATE_HOME: process.env.PP_TEST_STATE } });
-  assert.match(job.lastOutput, /boom/, "the last lines are kept for pp why");
+  assert.match(job.lastOutput, /boom/, "the last lines are kept for the job's history");
   recordRun(job, "delivered", { env: { ...process.env, XDG_STATE_HOME: process.env.PP_TEST_STATE } });
   assert.equal(job.lastOutput, undefined, "a good run clears it");
   assert.equal(firstLine("\n\n  a long line  \n", 6), "a lon…", "trimmed, clipped to the limit");

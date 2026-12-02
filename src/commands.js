@@ -94,7 +94,7 @@ import {
   updateJob,
   writeJobs,
 } from "./cron.js";
-import { blockStatus as crondBlockStatus, tickHealth as crondTickHealth, hasBlock as crondHasBlock, installBlock as installCrondBlock, readCrontab, renderBlock as renderCrondBlock, uninstallBlock as uninstallCrondBlock } from "./crond.js";
+import { blockStatus as crondBlockStatus, tickHealth as crondTickHealth, installBlock as installCrondBlock, readCrontab, renderBlock as renderCrondBlock, uninstallBlock as uninstallCrondBlock } from "./crond.js";
 import { findCommand, suggestCommand } from "./help.js";
 import { EXAMPLE_CONFIG } from "./example.js";
 import {
@@ -3475,11 +3475,6 @@ export function grepLines(text, pattern, { context = 0, ignoreCase = false } = {
 }
 
 /**
- * `pp why --node t114`: the same question one level up — why is half this
- * machine's fleet not up. Sessions are listed with their own verdict, so the
- * answer reads top to bottom: the machine, then each session's reason.
- */
-/**
  * Where a scheduled job is aimed, and whether that address still exists. A job
  * keeps the name it was written with; sessions get renamed, machines get drained
  * and roles get dropped, so "it says delivered to `w`, but `w` is gone" is the
@@ -3513,184 +3508,7 @@ export function describeJobTarget(config, job, { running = () => null } = {}) {
 }
 
 /**
- * `pp why <job-id>`: the same question as `pp why <session>`, asked about a
- * scheduled job — "it did not deliver, why".
- */
-export async function cmdWhyJob(config, options, ui, job) {
-  const now = new Date();
-  const due = nextRun(job, now);
-  const next = describeNext(due, now);
-  const status = String(job.lastStatus ?? "");
-  const busyTarget = (() => {
-    if (!job.session || job.session === ALL_SESSIONS) return false;
-    const session = config.sessions.find((entry) => entry.name === job.session || entry.tmuxName === job.session);
-    if (!session) return false;
-    try {
-      return makeTmux(config, options, session).isAgentBusy(session.tmuxName);
-    } catch {
-      return false;
-    }
-  })();
-  const tick = (() => {
-    try {
-      return crondHasBlock(readCrontab());
-    } catch {
-      return false;
-    }
-  })();
-
-  let verdict;
-  if (job.done) verdict = `finished — it ran once, ${job.lastRun ? agoText(job.lastRun, now) : "and will not run again"}`;
-  else if (!tick) verdict = "the tick is not in crontab, so nothing will ever fire — pp install";
-  else if (status.startsWith("deferred:")) verdict = `waiting: ${status.replace(/^deferred:\s*/, "")}`;
-  else if (status.startsWith("failed:")) {
-    const said = status.replace(/^failed:\s*/, "");
-    verdict =
-      job.action === "command"
-        ? `the last run failed: ${said} — pp cron run ${job.id} to try it again`
-        : `the last run failed: ${said} — pp logs ${job.session ?? "<session>"}`;
-  }
-  else if (status.startsWith("skipped: missed"))
-    verdict = `it was missed for longer than its catch-up window (${formatDuration(job.catchUp ?? DEFAULT_CATCH_UP_SECONDS)}) — it resumes at the next scheduled time`;
-  else if (busyTarget) verdict = `its target is mid-turn right now, so the next tick will queue or skip — nothing to do`;
-  else if (next.late) verdict = `overdue by ${next.late} — the tick may not be running: pp doctor`;
-  else verdict = `healthy — next ${next.text}`;
-
-  // Would it land right now? That is the question the schedule cannot answer, and
-  // the one that explains a job that "runs" while nobody hears it.
-  const liveNow = new Map();
-  for (const nodeName of [null, ...(config?.nodes ?? []).map((node) => node.name)]) {
-    try {
-      liveNow.set(nodeName ?? "", makeTmux(config, options, { node: nodeName }).listSessions());
-    } catch {
-      liveNow.set(nodeName ?? "", null);
-    }
-  }
-  const plan = (() => {
-    if (job.action !== "prompt") return null;
-    try {
-      if (job.role) {
-        const targets = [];
-        let note = null;
-        for (const session of roleTargets(config, job.role)) {
-          const own = makeTmux(config, options, session);
-          const one = deliveryPlan(own, { ...job, role: null, session: session.tmuxName }, { config });
-          targets.push(...one.targets);
-          if (one.note) note = one.note;
-        }
-        return { targets, note };
-      }
-      if (!liveNow.get("")) return { targets: [], note: "tmux is not answering here" };
-      return deliveryPlan(makeTmux(config, options), job, { config });
-    } catch (err) {
-      return { targets: [], note: err.message };
-    }
-  })();
-  const wouldReach = plan
-    ? { send: plan.targets.filter((entry) => entry.verdict === "send").length, total: plan.targets.length, note: plan.note ?? null }
-    : null;
-
-  if (ui.json) {
-    ui.out(
-      JSON.stringify(
-        {
-          id: job.id,
-          action: job.action ?? null,
-          target: job.session ?? null,
-          schedule: job.schedule,
-          catchUp: job.catchUp ?? null,
-          idleAfter: job.idleAfter ?? null,
-          maxPerDay: job.maxPerDay ?? null,
-          dayRuns: dailyRuns(job, new Date(now)),
-          verdict,
-          tick,
-          nextRun: due ? due.toISOString() : null,
-          lastRun: job.lastRun ?? null,
-          lastAttempt: job.lastAttempt ?? null,
-          lastStatus: job.lastStatus ?? null,
-          runs: job.runs ?? 0,
-          skipped: job.skipped ?? 0,
-          busyTarget,
-          targetDetail: describeJobTarget(config, job, { running: () => null }).text,
-          wouldReach,
-        },
-        null,
-        2,
-      ),
-      null,
-    );
-    return;
-  }
-
-  const line = (label, text) => ui.out(`${ui.paint("dim", label.padEnd(9))}${text}`);
-  const when =
-    job.schedule.kind === "every"
-      ? `every ${formatDuration(job.schedule.every)}`
-      : job.schedule.kind === "cron"
-        ? job.schedule.cron
-        : "once";
-  ui.out(`${ui.paint("bold", job.id)}  ${ui.paint("dim", `${when} · ${job.action === "heal" ? "heal drift" : job.action === "command" ? "a command on this machine" : job.session === ALL_SESSIONS ? "all sessions" : job.action === "sweep" ? `fleet → ${job.session}` : job.role ? `role ${job.role}` : `to ${job.session ?? "-"}`}`)}`);
-  line("state", status.startsWith("failed:") ? ui.paint("red", verdict) : verdict);
-  const liveCache = new Map();
-  const liveFor = (nodeName) => {
-    const key = nodeName ?? "";
-    if (liveCache.has(key)) return liveCache.get(key);
-    let map = null;
-    try {
-      map = makeTmux(config, options, { node: nodeName }).listSessions();
-    } catch {
-      map = null;
-    }
-    liveCache.set(key, map);
-    return map;
-  };
-  const aim = describeJobTarget(config, job, {
-    running: (name, node) => {
-      const map = liveFor(node);
-      return map ? map.has(name) : null;
-    },
-  });
-  line("target", aim.ok ? aim.text : ui.paint("yellow", aim.text));
-  line("schedule", `${when}${job.window ? ui.paint("dim", ` · silent ${describeWindow(job.window)}`) : ""}${job.idleAfter ? ui.paint("dim", ` · only after ${formatDuration(job.idleAfter)} of quiet`) : ""}${job.catchUp ? ui.paint("dim", ` · catch-up ${formatDuration(job.catchUp)}`) : ""}`);
-  // same courtesy as the table: a deferred job is waiting for its target, not late
-  const deferredJob = String(job.lastStatus ?? "").startsWith("deferred:");
-  const nextText = deferredJob && next.late ? next.text.replace(/^late [^(]*\(/, "waiting (") : next.text;
-  line(
-    "next",
-    nextText === "-"
-      ? "-"
-      : `${nextText}${next.late && !deferredJob ? ui.paint("yellow", "  (late)") : deferredJob ? ui.paint("dim", "  (retries every tick)") : ""}`,
-  );
-  line("last run", job.lastRun ? `${agoText(job.lastRun, now)}${job.lastStatus ? ui.paint("dim", ` — ${job.lastStatus}`) : ""}` : "never");
-  const today = dailyRuns(job, new Date(now));
-  const capText = job.maxPerDay ? ` · today ${today} of ${job.maxPerDay}` : today ? ` · today ${today}` : "";
-  line("counts", `ran ${job.runs ?? 0}× · skipped ${job.skipped ?? 0}×${capText}`);
-  if (job.lastOutput) {
-    // what the command actually said: "exit 3" alone sends you looking for the script
-    line("output", String(job.lastOutput).split("\n").slice(-4).join("\n           "));
-  }
-  if (inQuietHours(job, now)) {
-    line("now", ui.paint("dim", `quiet hours — nothing is sent until ${describeWindow(job.window).split("-").pop()}`));
-  } else if (plan) {
-    if (plan.note) {
-      line("now", ui.paint("yellow", plan.note));
-    } else {
-      const send = plan.targets.filter((entry) => entry.verdict === "send").length;
-      const only = plan.targets.length === 1 && send === 1;
-      line(
-        "now",
-        only
-          ? ui.paint("green", "would send")
-          : `${ui.paint(send ? "cyan" : "dim", `would reach ${send} of ${plan.targets.length}`)}${plan.targets.some((entry) => entry.verdict === "lately") ? ui.paint("dim", " — the rest moved recently") : ""}${plan.targets.some((entry) => entry.verdict === "busy") ? ui.paint("dim", " — some are mid-turn") : ""}`,
-      );
-    }
-  }
-  line("look", `pp cron show ${job.id} · pp logs ${job.session && job.session !== ALL_SESSIONS ? job.session : "<session>"}`);
-}
-
-
-/**
- * `pp plan`: the same facts as `doctor`, `why` and `status`, but ordered.
+ * `planSteps`: the same facts as `doctor` and `status`, but ordered.
  *
  * `pp doctor --brief` names the first thing to do; a fleet is usually several
  * things at once, and the useful question is "in what order". Steps are ranked
@@ -3756,7 +3574,7 @@ export function planSteps(facts) {
   }
   for (const job of deferred) {
     // "deferred" is the polite word for "this has not landed since 02:40"
-    add(6, `${job.id} has been waiting on ${job.session} for ${job.how}`, `pp why ${job.id}`, "the target never frees up, so either it needs attention or the job belongs elsewhere");
+    add(6, `${job.id} has been waiting on ${job.session} for ${job.how}`, `pp cron ls`, "the target never frees up, so either it needs attention or the job belongs elsewhere");
   }
   const off = drift.filter((entry) => entry.down > 0 && !entry.drained);
   if (off.length) {
@@ -3783,8 +3601,8 @@ export function planSteps(facts) {
     add(
       1,
       `${disk.free} free — below the ${disk.want} floor`,
-      "pp clean",
-      "a full disk makes every other fix fail quietly; pp clean shrinks the files pp wrote",
+      "pp backup --keep 2",
+      "a full disk makes every other fix fail quietly; old backups are the biggest thing pp writes",
     );
   }
   for (const item of stuck) {
@@ -3800,12 +3618,12 @@ export function planSteps(facts) {
     );
   }
   for (const file of logs) {
-    add(9, `${file.label} is ${file.size}`, "pp clean", `nothing rotates it; a full disk breaks everything`);
+    add(9, `${file.label} is ${file.size}`, `truncate -s 0 ${file.path}`, `nothing rotates it; a full disk breaks everything`);
   }
   return steps.sort((a, b) => a.priority - b.priority);
 }
 
-/** The facts `pp plan` needs, gathered from the same helpers the other commands use. */
+/** The facts `planSteps` ranks, gathered from the same helpers the other commands use. */
 
 /**
  * `pp` with no arguments: the first screen.
@@ -3835,7 +3653,7 @@ export function startSummary(facts) {
     verdict: empty
       ? "no sessions yet — pp new <name> [-C <dir>] --save, or uncomment the example in the config"
       : trouble.length
-        ? `${trouble.join(" · ")} — pp plan orders them`
+        ? `${trouble.join(" · ")} — pp status --wide shows them`
         : "nothing needs you right now",
   };
 }
@@ -3843,12 +3661,11 @@ export function startSummary(facts) {
 const START_COMMANDS = [
   ["pp tui", "the panel: what is running, enter a session, come back"],
   ["pp status", "the table (--json for scripts, --watch to watch it)"],
-  ["pp plan", "what to do next, in the order that unblocks the most"],
+  ["pp status --wide", "every column: role, duty, schedule, where it runs"],
   ["pp send", "put one line in front of an agent"],
   ["pp logs -f", "watch a session's output"],
-  ["pp handover", "end of shift: what changed, what is off, what needs a human"],
-  ["pp why <name>", "why is this one like this"],
-  ["pp runbook", "an incident happened: work it in order"],
+  ["pp cron ls", "the schedules, and what each one is waiting on"],
+  ["pp doctor", "the checks the summary above is built from"],
   ["pp help", "every command"],
 ];
 
@@ -3900,12 +3717,11 @@ async function cmdStart(options, ui) {
   ui.out(summary.verdict === "nothing needs you right now" ? ui.paint("dim", summary.verdict) : ui.paint("yellow", summary.verdict));
   ui.out("");
   for (const [line, what] of START_COMMANDS) {
-    ui.out(`  ${line.padEnd(14)} ${ui.paint("dim", what)}`);
+    ui.out(`  ${line.padEnd(17)} ${ui.paint("dim", what)}`);
   }
 }
 
 
-/** `pp runbook [scenario] [--markdown] [--json]`: the incident table, one scenario at a time. */
 // one page a shift can be handed over with: what changed, what is wrong now,
 // and what a human still has to decide
 
@@ -4521,17 +4337,6 @@ export async function cmdRename(config, options, ui) {
 }
 
 
-/** `pp plan [--json] [--nodes]`: what to do, in the order that unblocks the most. */
-
-/**
- * `pp why <session>`: one screen that answers "why is it like this".
- *
- * Every fact it prints already exists in state.json, the config, tmux and the
- * cron file — the point is that an exhausted person at 3am should not have to
- * know where. Nothing here changes anything.
- */
-// "why is everything with this label the way it is" — the same three-line
-// answer per session, without asking you to walk the table row by row
 
 
 function cmdLogs(config, options, ui) {
@@ -5509,8 +5314,8 @@ function cmdDoctor(config, options, ui) {
       add(
         "disk",
         enough,
-        `${humanBytes(free.bytes)} free on ${free.mount} — ${enough ? "enough" : `pp clean · pp snapshot --prune (wants ${humanBytes(diskFloorBytes(process.env))})`}`,
-        "pp clean",
+        `${humanBytes(free.bytes)} free on ${free.mount} — ${enough ? "enough" : `pp backup --keep 2 (wants ${humanBytes(diskFloorBytes(process.env))})`}`,
+        "pp backup --keep 2",
       );
     }
   }
@@ -5577,9 +5382,9 @@ function cmdDoctor(config, options, ui) {
       "logs",
       logs.length === 0,
       logs.length
-        ? `${logs.map((e) => `${e.label} ${humanBytes(e.size)}`).join(", ")} — shrink: pp clean`
+        ? `${logs.map((e) => `${e.label} ${humanBytes(e.size)}`).join(", ")} — over the 50 MB line`
         : "no log file is close to the disk (limit 50 MB each)",
-      logs.length ? "pp clean" : null,
+      logs.length ? `truncate -s 0 ${logs[0].path}` : null,
     );
     // a `log:` session whose pipe died looks configured and has no new lines:
     // "we have the logs" is exactly the wrong assumption to hold at 3am
@@ -7104,7 +6909,7 @@ export function printCronJobs(jobs, ui, now = new Date(), sessions = []) {
   // nothing is coming, so a silenced reminder cannot be mistaken for a broken tick.
   // A status can be a sentence now ("deferred: every session moved within 10m …").
   // The table stays readable by keeping the verdict word and clipping the rest;
-  // `pp why <id>` and --json still carry it whole.
+  // the id and --json still carry it whole.
   const clip = (text, width = 34) => {
     const value = String(text ?? "-");
     if (value.length <= width) return value;
@@ -7145,13 +6950,13 @@ export function printCronJobs(jobs, ui, now = new Date(), sessions = []) {
     ui.out(
       ui.paint(
         "dim",
-        `${deferred.length} deferred — nothing was sent (target busy, drained or quiet); the next tick retries: pp why ${deferred[0].id}`,
+        `${deferred.length} deferred — nothing was sent (target busy, drained or quiet); the next tick retries — pp cron ls`,
       ),
     );
   }
   const lost = jobs.filter((job) => !armed(job));
   if (lost.length) {
-    ui.out(ui.paint("yellow", `${lost.length} job(s) point at nothing — pp why ${lost[0].id} · pp cron retarget ${lost[0].id} …`));
+    ui.out(ui.paint("yellow", `${lost.length} job(s) point at nothing — pp cron retarget ${lost[0].id} …`));
   }
   // Say the loud thing out loud: a fan-out job that runs often is not free, and
   // the person who added it (probably at 2am) is the one who should see the bill.
@@ -7382,12 +7187,6 @@ async function cmdCronAdd(config, options, ui) {
   refreshCronLog(options, ui);
 }
 
-/**
- * `pp audit` — what changed on this machine, newest last.
- *
- * The first question after an incident is "did anyone touch it?", and the first
- * answer anyone believes is one they can read without a database.
- */
 /**
  * `pp backup [--keep N] [--list]`: one directory per run, holding what pp reads.
  *

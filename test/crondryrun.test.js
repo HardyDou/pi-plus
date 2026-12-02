@@ -37,7 +37,7 @@ test("deliveryPlan says when tmux is not answering", () => {
   assert.match(plan.note, /not answering/);
 });
 
-test("the same plan backs the 'now' line of pp why <job>", () => {
+test("the same plan says what a job would reach right now", () => {
   // one session that just printed, one that has been quiet: the job would reach 1 of 2
   const tmux = fakeTmux({ live: { quiet: ago(900), chatty: ago(1) } });
   const plan = deliveryPlan(tmux, { session: "*", idleAfter: 300 });

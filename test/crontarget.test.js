@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cmdWhyJob, cronRow, describeJobTarget, printCronJobs } from "../src/commands.js";
+import { cronRow, describeJobTarget, printCronJobs } from "../src/commands.js";
 
 const config = {
   nodes: [{ name: "t114" }],
@@ -69,7 +69,7 @@ test("cron ls marks a job whose address is gone, and names the machine otherwise
   assert.match(table[2], /gone !/, "a vanished session is flagged");
   assert.match(table[3], /role qa !/, "a role nobody carries is flagged");
   assert.match(table[4], /role pm /, "a role that is carried is not");
-  assert.ok(rows.some((line) => /2 job\(s\) point at nothing — pp why aa0003/.test(line)), "one line says what to do next");
+  assert.ok(rows.some((line) => /2 job\(s\) point at nothing — pp cron retarget aa0003/.test(line)), "one line says what to do next");
 });
 
 test("a long status stays readable: the verdict word in the table, the sentence elsewhere", () => {
@@ -121,22 +121,3 @@ test("a deferred job waits, it is not late", () => {
   assert.equal(ordinary.deferred, false);
 });
 
-test("a deferred job's next line says waiting, and why it will not move", async () => {
-  const lines = [];
-  const ui = { out: (line) => lines.push(String(line)), info: () => {}, warn: () => {}, error: () => {}, paint: (_s, t) => t };
-  const job = {
-    id: "dd0004",
-    session: "web",
-    action: "prompt",
-    schedule: { kind: "every", every: 600 },
-    createdAt: new Date(Date.now() - 3600_000).toISOString(),
-    runs: 2,
-    lastRun: new Date(Date.now() - 1800_000).toISOString(),
-    lastStatus: "deferred: web is working — the next tick will deliver",
-  };
-  await cmdWhyJob({ nodes: [], sessions: [{ name: "web", tmuxName: "web", node: null, role: null, restart: "always" }] }, { socket: "no-such-socket" }, ui, job);
-  const next = lines.find((line) => line.startsWith("next"));
-  assert.match(next, /waiting \(/, next);
-  assert.match(next, /retries every tick/, next);
-  assert.ok(!next.includes("(late)"), next);
-});

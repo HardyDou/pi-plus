@@ -1222,20 +1222,20 @@ check "a truncated backup is caught"      1 'but the manifest says'  bash -c "cd
 check "doctor notices the rotten backup"  1 'but the manifest says'  bash -c "cd $E2E && PP_BACKUP_DIR=$E2E/backups XDG_STATE_HOME=$E2E/state $ROOT/bin/pp.js -c $CFG doctor 2>&1"
 
 
-section "why a job (pp why <id>)"
+section "why a job (cron ls says what it waits on)"
 # a job keeps the name it was written with, so "aimed at something that still exists" needs saying
 check "the job is removed again"         0 ''            bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK cron rm \$(cat $E2E/whyjob.id) >/dev/null 2>&1; rm -f $E2E/whyjob.id"
 # a job outlives the name it was written with: cron ls must say so
 check "cron ls names the machine a job aims at" 0 'far-x @far' bash -c "cd $E2E && PATH=\"$SHIM:$PATH\" \"$ROOT/bin/pp.js\" -c \"$NODECFG\" --socket \"$SOCK\" cron add --every 10m --session far-x 'node probe' >/dev/null 2>&1; PATH=\"$SHIM:$PATH\" \"$ROOT/bin/pp.js\" -c \"$NODECFG\" --socket \"$SOCK\" cron ls 2>&1 | grep 'far-x'"
 check "cron ls marks a job pointing at nothing" 0 'point at nothing' bash -c "cd \"$E2E\" && grep -v 'name: e-onfail' \"$CFG\" > \"$E2E/gone.yml\"; \"$ROOT/bin/pp.js\" -c \"$CFG\" --socket \"$SOCK\" cron add --every 10m --session e-onfail 'gone probe' >/dev/null 2>&1; \"$ROOT/bin/pp.js\" -c \"$E2E/gone.yml\" --socket \"$SOCK\" cron ls 2>&1 | grep -E 'e-onfail !|point at nothing'"
 
-section "plan --node (one machine)"
-# its session is not running, so the step names the machine instead of the fleet
+section "first screen (pp with no argument)"
+# no argument: a summary in three lines, then the habits that replace the deleted verbs
 
 section "first screen (pp with no argument)"
 check "no argument summarises the fleet" 0 'running'           bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK"
 check "it names the config it read"      0 'plus.yml'           bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK | head -1"
-check "it offers the six habits"         0 'pp runbook'         bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK"
+check "it offers what is left"          0 'pp cron ls'         bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK"
 check "it stays short"                   0 '^1$'                bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK | awk 'END{print (NR<=14)?1:NR}' | grep -E '^1$'"
 check "no argument --json is data"       0 '\"verdict\"'        bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK --json | head -4"
 check "pp up still means up"             0 'would start|started|already running' bash -c "cd $E2E && $ROOT/bin/pp.js -c $CFG --socket $SOCK up --dry-run"

@@ -7,7 +7,7 @@ import { COMMANDS } from "../src/help.js";
 const ROOT = new URL("..", import.meta.url).pathname;
 // Words that follow "pp " in prose without being commands ("pp can", "pp reads").
 const PROSE = new Set(
-  "can cannot could does will installed opens reads remembers saw swallows uses watches drives chmod cli pif a to knows script crontab".split(" "),
+  "a adds can cannot could does has installed keeps knows opens reads remembers saw swallows tick to uses watches will write writes wrote drives chmod cli pif script crontab".split(" "),
 );
 // `pp` written right before a filename or a package name, not a verb.
 const NOT_A_VERB = new Set(["js", "yml", "yaml", "md", "sh", "bash", "zsh", "json", "log", "txt"]);
@@ -36,36 +36,18 @@ function offendersIn(text, known, label, into = []) {
   return into;
 }
 
-// The sentences a user reads: the arguments of the calls that print them. A
-// whole-file scan drowns in prose ("pp keeps", "pp needs"), which is why the
-// range stops at the calls the user actually sees (issue #6 allows this).
-const HINT_CALL = /\b(?:ui\.(?:error|warn|info|notify)|problems\.push)\s*\(/g;
+// What a user can be told to run is always inside a string: a hint, a usage
+// line, a start-screen row, a table cell. Comments are not scanned (they talk
+// about verbs in prose), literals are — that range holds every stale verb this
+// guard has found so far, including four rows of the first screen and a whole
+// deleted command's advice strings.
+const LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
 
-function hintText(source) {
-  const parts = [];
-  for (const match of source.matchAll(HINT_CALL)) {
-    let i = match.index + match[0].length;
-    let depth = 1;
-    let quote = null;
-    const start = i;
-    while (i < source.length && depth > 0) {
-      const ch = source[i];
-      if (quote) {
-        if (ch === "\\") i += 1;
-        else if (ch === quote) quote = null;
-        // `${…}` inside a template literal is still code, but the words around
-        // it are what a reader sees and they are scanned either way
-      } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
-      else if (ch === "(") depth += 1;
-      else if (ch === ")") depth -= 1;
-      i += 1;
-    }
-    parts.push(source.slice(start, i));
-  }
-  return parts.join("\n");
+function stringText(source) {
+  return [...source.matchAll(LITERAL)].map((match) => match[0]).join("\n");
 }
 
-/** Every .js under src/, because the sentences a user reads are written there. */
+/** Every .js under src/ and bin/, because the sentences a user reads are written there. */
 function sourceFiles(dir = join(ROOT, "src")) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -89,9 +71,9 @@ test("every pp <verb> in the docs and in src strings is a command that exists", 
   const docs = ["README.md", "src/help.js", ...["architecture", "autostart", "cli", "configuration", "cron", "development", "extension", "from-a-mac", "nodes", "todo", "troubleshooting"].map((name) => `docs/${name}.md`)];
   const offenders = [];
   for (const file of docs) offendersIn(readFileSync(join(ROOT, file), "utf8"), known, file, offenders);
-  for (const file of sourceFiles()) {
+  for (const file of [...sourceFiles(), ...sourceFiles(join(ROOT, "bin"))]) {
     const label = file.slice(ROOT.length);
-    offendersIn(hintText(readFileSync(file, "utf8")), known, label, offenders);
+    offendersIn(stringText(readFileSync(file, "utf8")), known, label, offenders);
   }
   assert.deepEqual([...new Set(offenders)], []);
 });
@@ -101,10 +83,12 @@ test("the guard itself catches a hint to a command that does not exist", () => {
   const src = [
     'ui.error(`no role set — pp role <name> <label>`);', // exists since #4
     'ui.error(`no roles yet — pp rol <name> <label>`);', // typo: must be caught
+    '["pp why <name>", "why is this one like this"],', // start-screen row: must be caught
     'ui.info("see pp status --wide");',
+    '// pp plan was deleted in 79af54f', // a comment, not something a user can run
     'const file = `docs/${name}.md`;', // string literal, not a hint
   ].join("\n");
-  assert.deepEqual(offendersIn(src, known, "fake.js"), ["fake.js: pp rol"]);
+  assert.deepEqual(offendersIn(stringText(src), known, "fake.js"), ["fake.js: pp rol", "fake.js: pp why"]);
 });
 
 test("every help page names only commands that exist", () => {
