@@ -90,6 +90,18 @@ test("refs resolve by index and by id prefix", () => {
   assert.throws(() => resolveTodo(todos, ""), /which todo/);
 });
 
+test("the index is the line pp todo ls showed, even when a done row is newer", () => {
+  // 2026-12-02: `pp todo ls` numbered the open rows, `pp todo done 1` numbered
+  // every row including done ones, and it closed a todo nobody had seen.
+  const todos = [
+    { id: "aa1", session: "s", kind: "manual", title: "live", state: "new", createdAt: "2026-01-01T00:00:00Z" },
+    { id: "bb2", session: "s", kind: "manual", title: "closed", state: "done", createdAt: "2026-01-02T00:00:00Z" },
+  ];
+  assert.equal(resolveTodo(todos, "1").todo.id, "aa1", "the first open row is #1");
+  assert.throws(() => resolveTodo(todos, "2"), /no todo #2/, "a done row has no number");
+  assert.equal(resolveTodo(todos, "bb2").todo.id, "bb2", "it still has an id");
+});
+
 test("ambiguous id prefixes are rejected", () => {
   const todos = [
     { id: "abc111", session: "s", kind: "manual", title: "a", state: "new", createdAt: "2026-11-01T00:00:00Z" },

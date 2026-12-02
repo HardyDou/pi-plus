@@ -971,7 +971,11 @@ function printTodos(config, options, ui) {
   } catch {
     live = new Map();
   }
-  const todos = filterTodos(readTodos(), { session: options.session ?? null, all: options.all });
+  // the numbers come from the open list, whatever this listing is filtered to,
+  // so `#3` means the same todo in `pp todo ls`, `--session` and `--all`
+  const recorded = readTodos();
+  const open = filterTodos(recorded);
+  const todos = filterTodos(recorded, { session: options.session ?? null, all: options.all });
   if (ui.json) {
     ui.out(JSON.stringify(todos.map((todo) => todoRow(todo)), null, 2));
     return;
@@ -984,7 +988,7 @@ function printTodos(config, options, ui) {
   const records = todos.map((todo) => todoRow(todo, { live }));
   const headers = ["#", "STATE", "WAITED", "SESSION", "KIND", "WHAT"];
   const table = records.map((row, index) => [
-    String(index + 1),
+    open.includes(todos[index]) ? String(open.indexOf(todos[index]) + 1) : "—",
     row.state,
     row.age,
     row.session,

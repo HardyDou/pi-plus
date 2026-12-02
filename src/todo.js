@@ -128,12 +128,17 @@ export function filterTodos(todos, { session, all = false } = {}) {
 
 /**
  * Resolve `pp todo done 3` / `pp todo done 4f2a1c`. Indexes are 1-based over the
- * full newest-first list (done rows included), so a ref means one thing only.
+ * list `pp todo ls` shows — open rows, newest first — so `done 1` is the first
+ * line you saw. Finished rows have no number (they are not actionable; use the
+ * id prefix), which is why this cannot be `sortTodos`: that list grew a `done`
+ * row between the number someone read and the number they typed, and on
+ * 2026-12-02 it closed the wrong one.
  */
 export function resolveTodo(todos, ref) {
   const value = String(ref ?? "").trim();
   if (!value) throw new TodoError("which todo? pass the # from `pp todo ls`");
-  const sorted = sortTodos(todos);
+  const sorted = filterTodos(todos); // what ls numbered
+  const everyone = sortTodos(todos); // an id still reaches a finished row
   // A short number is an index; a long one is almost certainly a pasted id (ids
   // are hex, and half of them start with a digit).
   if (/^\d+$/.test(value) && value.length <= 3) {
@@ -141,17 +146,17 @@ export function resolveTodo(todos, ref) {
     if (index < 1 || index > sorted.length) {
       const hint = /^\d+$/.test(value) ? " — a number is an index; for an id prefix use at least 4 characters" : "";
       throw new TodoError(
-        `no todo #${index} (there ${sorted.length === 1 ? "is 1 todo" : `are ${sorted.length}`})${hint}`,
+        `no todo #${index} (there ${sorted.length === 1 ? "is 1 open todo" : `are ${sorted.length} open todos`})${hint}`,
       );
     }
     return { todo: sorted[index - 1], index };
   }
-  const matches = sorted.filter((todo) => todo.id === value || todo.id.startsWith(value));
+  const matches = everyone.filter((todo) => todo.id === value || todo.id.startsWith(value));
   if (matches.length === 0 && /^\d+$/.test(value)) {
     const index = Number(value);
     if (index >= 1 && index <= sorted.length) return { todo: sorted[index - 1], index };
   }
-  if (matches.length === 1) return { todo: matches[0], index: sorted.indexOf(matches[0]) + 1 };
+  if (matches.length === 1) return { todo: matches[0], index: sorted.indexOf(matches[0]) + 1 || null };
   if (matches.length > 1) throw new TodoError(`"${value}" matches ${matches.length} todos; use more characters`);
   throw new TodoError(`no todo with id "${value}"`);
 }
