@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,29 @@ import { fileURLToPath } from "node:url";
  */
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const SOURCE = readFileSync(join(ROOT, "src", "commands.js"), "utf8");
+
+function sourceFiles(dir = join(ROOT, "src")) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return entry.name.endsWith(".js") ? [path] : [];
+  });
+}
+
+const SOURCE = new Map(sourceFiles().map((path) => [path.slice(ROOT.length + 1), readFileSync(path, "utf8")]));
+
+/**
+ * The allowlist, with the reason written down — an entry without a reason is
+ * permission, not a decision.
+ *
+ * src/config.js holds the file-layer primitives (renameSessionInFile,
+ * removeSessionBlock, removeSessionFromFile): they ARE the write, they cannot
+ * call back into auditedWrite (which reads and diffs the same file through
+ * them), and every command-layer caller of them is checked by this test below.
+ * A new primitive belongs there and needs a line here; a call to one of them
+ * from anywhere else does not.
+ */
+const PRIMITIVES = new Set(["src/config.js"]);
 
 /** The spans of every `auditedWrite( ... )` call, parentheses balanced. */
 function auditedSpans(source) {
@@ -38,7 +60,7 @@ function auditedSpans(source) {
 /** The body of `function auditedWrite` itself — its own write is the audit. */
 function bodySpan(source) {
   const start = source.indexOf("export function auditedWrite(");
-  assert.ok(start > 0, "auditedWrite moved: update this test, do not delete it");
+  if (start < 0) return [0, 0];
   // skip the destructured parameter list: the body starts after `) {`
   let depth = 0;
   let index = source.indexOf(") {", start);
@@ -64,20 +86,23 @@ const UNGUARDED = [
   "removeSessionBlock(",
 ];
 
-test("every config write in the command layer goes through auditedWrite", () => {
-  const spans = [bodySpan(SOURCE), ...auditedSpans(SOURCE)];
-  const inside = (offset) => spans.some(([start, end]) => offset > start && offset < end);
+test("every config write in src/ goes through auditedWrite", () => {
   const offenders = [];
   let seen = 0;
-  for (const needle of UNGUARDED) {
-    let at = SOURCE.indexOf(needle);
-    while (at !== -1) {
-      seen += 1;
-      if (!inside(at)) {
-        const line = SOURCE.slice(0, at).split("\n").length;
-        offenders.push(`src/commands.js:${line}: ${needle.replace(/\($/, "")}`);
+  for (const [file, source] of SOURCE) {
+    if (PRIMITIVES.has(file)) continue;
+    const spans = [bodySpan(source), ...auditedSpans(source)];
+    const inside = (offset) => spans.some(([start, end]) => offset > start && offset < end);
+    for (const needle of UNGUARDED) {
+      let at = source.indexOf(needle);
+      while (at !== -1) {
+        seen += 1;
+        if (!inside(at)) {
+          const line = source.slice(0, at).split("\n").length;
+          offenders.push(`${file}:${line}: ${needle.replace(/\($/, "")}`);
+        }
+        at = source.indexOf(needle, at + 1);
       }
-      at = SOURCE.indexOf(needle, at + 1);
     }
   }
   assert.ok(seen >= 3, `the scan found ${seen} write sites — the matcher is broken, not the code`);

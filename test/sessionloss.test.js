@@ -80,6 +80,27 @@ test("a rename writes both halves of the change to the audit", () => {
   }
 });
 
+/** The one command that can change the whole session set says so in the audit. */
+test("a restore records itself, with how many sessions landed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pp-loss-"));
+  const path = join(dir, "plus.yml");
+  const env = { ...process.env, XDG_STATE_HOME: join(dir, "state"), HOME: dir };
+  delete env.PP_AUDIT_FILE;
+  mkdirSync(env.XDG_STATE_HOME, { recursive: true });
+  writeFileSync(path, "version: 1\nsessions:\n  - name: a\n    cwd: /tmp\n  - name: b\n    cwd: /tmp\n");
+  const pp = (args) => spawnSync(process.execPath, [BIN, "-c", path, "--socket", `pp-loss-bk-${process.pid}`, ...args], { encoding: "utf8", env });
+  try {
+    assert.equal(pp(["backup"]).status, 0);
+    const restore = pp(["restore", "--force"]);
+    assert.equal(restore.status, 0, `restore exited ${restore.status}: ${restore.stderr}`);
+    const log = readFileSync(join(env.XDG_STATE_HOME, "pi-plus", "audit.log"), "utf8");
+    assert.match(log, /"action":"restore"/, "a restore that cannot be found in the audit cannot be argued with");
+    assert.match(log, /2 sessions/, "and it says how many sessions it brought back");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** The incident itself: restarting one session must leave the config alone. */
 test("restarting one session leaves every other session in the config", () => {
   const { dir, path, env } = scratch();

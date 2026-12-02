@@ -5570,6 +5570,14 @@ function cmdDoctor(config, options, ui) {
   } else if (autostart.kind === "darwin") {
     ui.out(`\n${ui.paint("dim", "launch agent:")} ${launchAgentPath()}`);
   }
+  // not ours, rewritten by design: remote-pi deploys its own skill on every pi
+  // start, and pi writes the conversations themselves. Listed so the next person
+  // diffing a state directory does not have to work that out again.
+  ui.out("");
+  ui.out(
+    `${ui.paint("dim", "rewritten by design:")} ~/.pi/remote/skills/** (remote-pi copies its own skill on start), ` +
+      `~/.pi/agent/sessions/** (pi writes the conversations)`,
+  );
   if (config?.warnings?.length) {
     ui.out("");
     for (const warning of config.warnings) ui.warn(warning);
@@ -7421,7 +7429,13 @@ async function cmdRestore(config, options, ui) {
     }
   }
   ui.out(ui.paint("dim", `what was there before is in ${safety.dir}`));
-  note("restore", chosen.name, { detail: `${restored} file(s)`, result: failed.length ? "partial" : "changed" });
+  // a restore can change the whole session set at once: say how many sessions
+  // the config holds now, so the one audit line that matters is readable later
+  const sessionsNow = configEntry ? sessionNames(readConfigText(configEntry.to) ?? "") : null;
+  note("restore", chosen.name, {
+    detail: `${restored} file(s)${sessionsNow ? `, ${sessionsNow.length} sessions` : ""}`,
+    result: failed.length ? "partial" : "changed",
+  });
   if (failed.length) process.exitCode = 1;
 }
 
