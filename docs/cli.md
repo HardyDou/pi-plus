@@ -112,6 +112,13 @@ Without a terminal (a script, an autostart job) it refuses unless `--force` is
 given. Comments elsewhere in the file survive — only the deleted block is
 rewritten, so the diff stays small.
 
+那句提问是**唯一的检查**：pp 自己不做判断（没有"看起来在忙，再问一次"），审计里的
+`result=force` 只表示你跳过了提问。
+
+删掉的是 tmux 进程和配置条目——**文件不动，也没有先备份**（写入只做校验）。`pp backup`
+快照整份文件，`pp restore latest --force` 整份放回，是文件级的撤销而不是按会话的撤销；
+单个会话精确的回家路是它的 pi 会话 id，`resume:` 那行会打出来，审计也会留着。
+
 ### `pp sync`：拉，而不是推
 
 机器之间不互相认识，多数机器上根本没有 pp —— 只有你这台有 ssh 配置和凭据。所以是**一处拉、一处存**：
