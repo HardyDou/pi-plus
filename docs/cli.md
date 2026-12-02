@@ -481,6 +481,29 @@ config: name, tmux_name updated
 
 远端会话在节点上执行（`ssh <node> pp rename …`），节点没有 `pp` 时退回 `tmux rename-session` 并明说。`tmux_name`、`pi_session_name`、待办、cron 任务里指向旧名的地方一起迁移；`pi_session` 不变，对话还是同一个。
 
+### `pp role <会话> [标签]` 与 `pp duty <会话> [文本]`
+
+一个会话身上有两个给人看的字段，都只写一行：
+
+- `role` 是**种类**（`dev`/`pm`/`qa`），≤24 字符、纯 ASCII，`--role` 按它筛选；
+- `duty` 是**责任**，散文即可（中文、标点、冒号都行），≤200 字符，`pp status --wide` 多一列 `DUTY`。
+
+两个命令形状一样：给值就写、不给就读、`--clear` 删掉、`--json` 给脚本、`--dry-run` 只说不做。
+
+```bash
+$ pp role 3 qa
+qa  role qa
+$ pp duty 3 "负责 api: 值班与发布"
+qa  duty 负责 api: 值班与发布
+$ pp duty 3
+qa  负责 api: 值班与发布
+$ pp duty 3 --json
+{"name":"qa","duty":"负责 api: 值班与发布"}
+```
+
+只改那一行，其余文件（注释、顺序、别的会话）原样保留；值里带 `: `、`#`、引号时自动加引号，写出来的 YAML 别的工具也解析得了。
+role 和 duty 都**不参与调度**：cron、`pp up`、重启策略都不看它们，改它们也不需要重启会话。
+
 ### `pp fleet [--json]`
 
 一台机器一条 `tmux list-sessions`，现场合并成一张表 —— 不缓存、不落盘。
@@ -563,6 +586,9 @@ then: pp bind bh-system-01 --id <id>
 超过 `PP_STALE_MINUTES`（默认 30）分钟会标黄）。
 
 `STATE` 取值：`running`、`attached`（有人正在看）、`dead`（pane 退出但被 `remain-on-exit` 保留）、`off`（配置了但没跑 / `restart: no` / 手动停过）。
+
+`--wide` 还会放出 `ROLE`、`DUTY`、`CRON`、`TODOS`、`CLIENT`、`STARTED` 这些平时按宽度裁掉的列
+（管道和 `--json` 永远给全量）。`DUTY` 是散文，最多 40 列宽，超出截断，用 `pp duty <会话>` 看全文。
 
 选项：`--idle-over 30m`（只列安静超过这么久的会话，`s`/`m`/`h`/`d`）、
 `--sort config|idle|name|role`（`idle` 是"最久没动优先"，`role` 把同一标签的会话挨在一起）、`--node <名>`、`--json`、`-q`。
@@ -666,7 +692,7 @@ pp cron ls
 pp cron install
 ```
 
-**克隆一个已经跑对的会话**：`pp new --from <会话|#>` 把 `node / cwd / role / agent / env / args / restart`
+**克隆一个已经跑对的会话**：`pp new --from <会话|#>` 把 `node / cwd / role / duty / agent / env / args / restart`
 从源会话抄过来，只改你点名的东西（名字默认 `源名-2`）：
 
 ```bash

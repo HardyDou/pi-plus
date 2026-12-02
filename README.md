@@ -531,6 +531,8 @@ pp rm <name|#>...             删除（杀掉会话 + 从配置里删掉这一�
 pp restart [name|#...]        重启（遵守 restart 策略）
 pp adopt [name...]            把已在跑但配置里没有的会话登记进来（--all、--node）
 pp rename <old> <new>         改名：tmux 与配置一起改
+pp role <name|#> [标签]       读/写会话的 role 标签（dev、pm、qa…；--clear、--json）
+pp duty <name|#> [文本]       读/写"这条会话欠什么"：一行散文，中文标点都行（--clear、--json）
 pp fleet                      所有机器上正在跑的会话（现查，不缓存）
 pp sync                       把每台机器的会话拉进本地缓存（pp ls 读它，秒回）
 pp bind <name>                把会话钉在一个 pi 对话上（否则每次重启都是新对话）

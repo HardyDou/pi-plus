@@ -102,6 +102,12 @@ function parseArgs(argv) {
         case "--role":
           options.role = takeValue("--role", inline);
           break;
+        case "--duty":
+          options.duty = takeValue("--duty", inline);
+          break;
+        case "--clear":
+          options.clear = true;
+          break;
         case "--drift": options.drift = true; break;
         case "--wait": {
           // `pp up --wait 30` blocks until the sessions are actually up; the

@@ -65,6 +65,8 @@ _pp() {
     '--no-guard[drop the protection]:' \
     '--json[machine-readable output]' \
     '--dry-run[print actions without touching tmux]' \
+    '--duty[one line: what this session is accountable for]:text:' \
+    '--clear[remove the role/duty]' \
     '--force[recreate running sessions]' \
     '--reconcile[autostart mode: skip sessions stopped by hand]' \
     '--path[init destination]:file:_files' \

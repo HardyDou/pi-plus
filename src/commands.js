@@ -12,6 +12,8 @@ import {
   resolve,
   splitCommand,
   resolveSessionRef,
+  roleOf,
+  dutyOf,
   removeSessionFromFile,
   appendSessionBlock,
   NAME_RE,
@@ -340,7 +342,7 @@ function selectSessions(config, names, ui, { all = false, options = null, respec
       if (onlyRole && picked.length === 0) {
         const known = [...new Set(config.sessions.map((s) => s.role).filter(Boolean))];
         ui.error(
-          `no session has role "${onlyRole}"` + (known.length ? ` (roles in use: ${known.join(", ")})` : " (no roles set yet — pp role <name> <role>)"),
+          `no session has role "${onlyRole}"` + (known.length ? ` (roles in use: ${known.join(", ")})` : " (no roles set yet — pp role <name> <label>)"),
         );
         process.exit(2);
       }
@@ -525,6 +527,7 @@ function adHocSession({
   remotePiMode,
   node = null,
   role = null,
+  duty = null,
   env = {},
   args = [],
   restart = "always",
@@ -537,6 +540,7 @@ function adHocSession({
     cwd,
     agent: argv,
     role,
+    duty,
     env,
     args,
     pi,
@@ -633,6 +637,7 @@ async function cmdNew(baseConfig, options, ui) {
     remotePiMode: "env",
     node: node?.name ?? null,
     role: options.role ?? source?.role ?? null,
+    duty: options.duty ?? source?.duty ?? null,
     env: source?.env ?? {},
     args: source?.args ?? [],
     restart: source?.restart ?? "always",
@@ -1944,7 +1949,7 @@ async function cmdNode(config, options, ui) {
 /**
  * Why a session is down, in the words an operator would use. The table footer
  * only had a count ("2 down"), which answers "is anything wrong" but not "what
- * do I type next" -- `pp check` was the only way to find out.
+ * do I type next" -- `pp validate` was the only way to find out.
  */
 export function downReasons(rows) {
   const groups = new Map();
@@ -2222,6 +2227,7 @@ async function cmdStatus(config, options, ui) {
       index: config.sessions.indexOf(session) + 1,
       name: session.name,
       role: session.role ?? null,
+      duty: session.duty ?? null,
       node: session.node ?? "",
       tmux: session.tmuxName,
       todos: todoFor(session.tmuxName),
@@ -2376,6 +2382,8 @@ async function cmdStatus(config, options, ui) {
   const showTodos = rows.some((row) => row.todos);
   // ROLE is a label for humans, and only worth a column once someone uses it
   const showRole = rows.some((row) => row.role);
+  // DUTY is prose: it earns a column once someone writes one, and --wide keeps it
+  const showDuty = rows.some((row) => row.duty);
   // STARTED is opt-in: it answers "did it restart by itself?" not "is it up?"
   const showStarted = Boolean(options.started) && rows.some((row) => row.lastStart);
   // Three columns that are usually noise: a config of one stopped session was
@@ -2395,6 +2403,7 @@ async function cmdStatus(config, options, ui) {
     "PI SESSION",
     ...(showRemotePi ? ["REMOTE-PI"] : []),
     ...(showRole ? ["ROLE"] : []),
+    ...(showDuty ? ["DUTY"] : []),
     ...(showCron ? ["CRON"] : []),
     ...(showTodos ? ["TODOS"] : []),
     ...(showClient ? ["CLIENT"] : []),
@@ -2443,6 +2452,7 @@ async function cmdStatus(config, options, ui) {
           : "(new)",
     ...(showRemotePi ? [r.remotePiName] : []),
     ...(showRole ? [r.role || "-"] : []),
+    ...(showDuty ? [r.duty || "-"] : []),
     ...(showCron ? [r.cron || "-"] : []),
     ...(showTodos ? [r.todos ? String(r.todos) : "-"] : []),
     ...(showClient ? [r.client || "-"] : []),
@@ -2452,8 +2462,8 @@ async function cmdStatus(config, options, ui) {
   // row becomes two lines of noise. Keep the columns that answer "is it up, how
   // long has it been quiet, where does it live", drop the rest, and truncate
   // what is left to the space available. `--wide` opts out for a file or a pipe.
-  const CELL_LIMITS = { NAME: 28, CWD: 30, AGENT: 16, "PI SESSION": 20, "REMOTE-PI": 12, CLIENT: 20, ROLE: 16, STARTED: 14, NODE: 12 };
-  const COLUMN_ORDER = ["#", "NAME", "STATE", "IDLE", "NODE", "CWD", "RESTART", "AGENT", "TODOS", "ROLE", "CRON", "CLIENT", "STARTED", "PID", "PI SESSION", "REMOTE-PI"];
+  const CELL_LIMITS = { NAME: 28, CWD: 30, AGENT: 16, "PI SESSION": 20, "REMOTE-PI": 12, CLIENT: 20, ROLE: 16, DUTY: 40, STARTED: 14, NODE: 12 };
+  const COLUMN_ORDER = ["#", "NAME", "STATE", "IDLE", "NODE", "CWD", "RESTART", "AGENT", "TODOS", "ROLE", "DUTY", "CRON", "CLIENT", "STARTED", "PID", "PI SESSION", "REMOTE-PI"];
   const cellWidth = (header, values) =>
     Math.min(CELL_LIMITS[header] ?? 40, Math.max(header.length, ...values.map((value) => displayWidth(value))));
   const budget = options.wide || !process.stdout.columns ? Infinity : Math.max(60, process.stdout.columns - 1);
@@ -2737,6 +2747,7 @@ export function tuiSessionRows(config, live, { stuck = null, owner = null } = {}
     rows.push({
       name: session.tmuxName,
       role: session.role ?? "",
+      duty: session.duty ?? "",
       node: session.node ?? "",
       state,
       activity: entry?.activity ?? 0,
@@ -5117,7 +5128,7 @@ async function cmdCheck(config, options, ui) {
   if (remoteSessions.length) {
     if (!options.remote) {
       notes.push(
-        `${remoteSessions.length} remote session(s) not checked here — pp check --remote asks the machines`,
+        `${remoteSessions.length} remote session(s) not checked here — pp validate --remote asks the machines`,
       );
     } else {
       const byNode = new Map();
@@ -5182,7 +5193,7 @@ async function cmdCheck(config, options, ui) {
       ui.out(`ok ${config.sessions.length} session(s), ${nodes} node(s), 0 problems`);
     } else {
       const more = problems.length > 1 ? ` (+${problems.length - 1} more)` : "";
-      ui.error(`${problems.length} problem${problems.length === 1 ? "" : "s"}: ${problems[0]}${more} — pp check`);
+      ui.error(`${problems.length} problem${problems.length === 1 ? "" : "s"}: ${problems[0]}${more} — pp validate`);
     }
   } else if (ui.json) {
     ui.out(JSON.stringify({ ok: problems.length === 0, problems, notes, config: config.path }, null, 2));
@@ -5841,7 +5852,7 @@ function cmdInit(options, ui) {
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, EXAMPLE_CONFIG, "utf8");
   ui.info(`wrote ${target}`);
-  ui.info(`validate with: pp check --config ${target}`);
+  ui.info(`validate with: pp validate --config ${target}`);
   ui.info(`start with:    pp up --config ${target}`);
 }
 
@@ -6810,6 +6821,78 @@ export function cmdBind(config, options, ui) {
   ui.info(ui.paint("dim", `next restart returns to this conversation: pp restart ${session.name}`));
 }
 
+
+/**
+ * `pp role <name|#> [label]` and `pp duty <name|#> [text]` -- one field of one
+ * session, written where that session is written down. Reading is the same
+ * command without a value, so nothing has to be re-typed to check what is
+ * actually in the file (`pp ls` may be showing a stale config).
+ */
+function cmdField(config, options, ui, spec) {
+  const [ref, ...rest] = options.names;
+  if (!ref) {
+    ui.error(`usage: pp ${spec.verb} <name|#> [${spec.hint}]  (--clear removes it)`);
+    process.exit(2);
+  }
+  const session = resolveSessionRef(config, ref);
+  if (!session) {
+    ui.error(`no session "${ref}" — see pp status`);
+    process.exit(2);
+  }
+  const current = session[spec.key] ?? null;
+  if (!rest.length && !options.clear) {
+    if (options.json) ui.out(JSON.stringify({ name: session.name, [spec.key]: current }));
+    else ui.info(`${ui.paint("bold", session.name)}  ${current === null ? ui.paint("dim", `(no ${spec.key})`) : current}`);
+    return;
+  }
+  let value = null;
+  if (!options.clear) {
+    try {
+      // `pp duty web "负责 api: 值班"` loses the quotes to the shell, so join
+      // what is left: a duty is one line anyway and must not split into words
+      value = spec.normalize(rest.join(" "));
+    } catch (error) {
+      ui.error(error.message);
+      process.exit(2);
+    }
+    if (value === null) {
+      ui.error(`pp ${spec.verb}: nothing to write (--clear removes ${spec.key} instead)`);
+      process.exit(2);
+    }
+  }
+  if (options.dryRun) {
+    ui.info(ui.paint("dim", `[dry-run] ${spec.key} = ${value === null ? "(removed)" : value}  → ${config.path}`));
+    return;
+  }
+  auditedWrite({ config, action: "config.changed", target: session.name }, () =>
+    setSessionFieldInFile(config.path, session.name, spec.key, value),
+  );
+  if (value === null) {
+    ui.info(ui.paint("dim", `${session.name}: ${spec.key} removed${current === null ? " (it had none)" : ""}`));
+    return;
+  }
+  ui.info(`${ui.paint("bold", session.name)}  ${spec.key} ${value}`);
+  ui.info(ui.paint("dim", `${ui.paint("dim", config.path)}  |  see it: pp status --wide`));
+}
+
+export async function cmdRole(config, options, ui) {
+  return cmdField(config, options, ui, {
+    verb: "role",
+    key: "role",
+    hint: "label",
+    // roleOf speaks `pp.role "x" is …`, which reads fine for a CLI error too
+    normalize: (raw) => roleOf(raw, "pp"),
+  });
+}
+
+export async function cmdDuty(config, options, ui) {
+  return cmdField(config, options, ui, {
+    verb: "duty",
+    key: "duty",
+    hint: "text",
+    normalize: (raw) => dutyOf(raw, "pp"),
+  });
+}
 
 export function compareNames(a, b) {
   return String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true, sensitivity: "base" });
@@ -8148,6 +8231,12 @@ export async function runCommand(command, options) {
     case "rename": case "ren": case "mv-name": {
       const config = requireConfig(options, ui);
       return cmdRename(config, options, ui);
+    }
+    case "role": {
+      return cmdRole(requireConfig(options, ui), options, ui);
+    }
+    case "duty": {
+      return cmdDuty(requireConfig(options, ui), options, ui);
     }
     case "adopt": {
       const config = requireConfig(options, ui);

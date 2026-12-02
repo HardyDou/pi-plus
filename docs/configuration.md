@@ -113,6 +113,7 @@ upload:
 | `remain_on_exit` | bool | `false` | tmux 的 `remain-on-exit`（退出后保留 pane 以便看日志）。`restart: no` 自动开启 |
 | `restart` | `no`/`always`/`on-failure`/`unless-stopped` | `always` | 拉起策略，见下节 |
 | `role` | string（≤24 字符） | 无 | 给人看的标签：`dev`/`pm`/`qa`/`ops` 之类。有会话带 role 时 `pp status` 多一列 `ROLE`，`pp tui` 显示在名字后，`--role` 可按它筛选。**不参与调度**（不写进去时的行为完全一样） |
+| `duty` | string（≤200 字符，单行） | 无 | 这条会话"欠"什么：`负责 api: 值班与发布`、`值班答疑`。给人和 agent 读的散文，中日韩字符、标点、冒号都可以（写盘时自动加引号）；有会话带 duty 时 `pp status --wide` 多一列 `DUTY`，`pp duty <会话> "…"` 读写。**不参与调度**，也不注入环境变量 |
 | `node` | string | 无 | 在哪个 `nodes:` 节点上跑（不写就是本机）。所有 tmux 操作变成 `ssh <node> tmux …`，远端不需要装 pp |
 
 未知键不会让命令失败，但会作为警告出现（`unknown key "xxx" (ignored)`），方便发现拼写错误。

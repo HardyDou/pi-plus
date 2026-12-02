@@ -15,6 +15,8 @@ const CANONICAL = [
   "upload",
   "clip",
   "rename",
+  "role",
+  "duty",
   "fleet",
   "backup",
   "restore",

@@ -342,6 +342,39 @@ test("a bad sort key or role is refused with the reason", () => {
   );
 });
 
+test("duty: prose is the point, one line and 200 characters are the limit", () => {
+  const cfg = base([
+    { name: "a", cwd: "/tmp", duty: "负责 api: 值班与发布" },
+    { name: "b", cwd: "/tmp", duty: "  " },
+  ]);
+  assert.equal(cfg.sessions[0].duty, "负责 api: 值班与发布");
+  assert.equal(cfg.sessions[1].duty, null, "blank reads as no duty");
+  assert.throws(
+    () => base([{ name: "a", cwd: "/tmp", duty: "one\ntwo" }]),
+    /duty must be a single line/,
+  );
+  assert.throws(
+    () => base([{ name: "a", cwd: "/tmp", duty: "字".repeat(201) }]),
+    /duty must be 200 characters or fewer/,
+  );
+  assert.equal(base([{ name: "a", cwd: "/tmp", duty: "字".repeat(200) }]).sessions[0].duty.length, 200);
+});
+
+test("a duty survives a write and a reload, colon and quotes included", () => {
+  const duty = '负责 api: 值班与发布，他说 "好" 100%';
+  const entry = renderSessionEntry({ name: "a", cwd: "/tmp", duty, restart: "always" });
+  // unquoted would be invalid YAML for every parser but ours
+  assert.match(entry, /duty: "/);
+  const reloaded = normalizeConfig(parseYaml(`sessions:\n${entry}\n`), { configPath: "t.yml" });
+  assert.equal(reloaded.sessions[0].duty, duty);
+  // and the single-field writer (pp duty) quotes the same way
+  const text = "sessions:\n  - name: a\n    cwd: /tmp\n";
+  const written = setSessionField(text, "a", "duty", duty);
+  assert.equal(normalizeConfig(parseYaml(written), { configPath: "t.yml" }).sessions[0].duty, duty);
+  assert.equal(parseYaml(written).sessions[0].duty, duty, "a real YAML parse, not just our own");
+  assert.equal(setSessionField(written, "a", "duty", null), text);
+});
+
 test("rename takes remote_pi_name too, but never a name the user picked", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pp-rename-rp-"));
   const file = join(dir, "plus.yml");

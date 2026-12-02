@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -90,6 +90,30 @@ function shape(value, contract, where) {
   for (const [key, sub] of Object.entries(contract)) shape(value[key], sub, `${where}.${key}`);
 }
 
+test("pp duty / pp role: one line written to the file, read back by status --json", () => {
+  const box = sandbox();
+  try {
+    const duty = '负责 api: 值班与发布，他说 "好"';
+    assert.equal(box.pp(["duty", "ja", duty]).status, 0);
+    assert.equal(box.pp(["role", "ja", "backend"]).status, 0);
+    const row = box.json(["status"]).sessions.find((session) => session.name === "ja");
+    assert.equal(row.duty, duty);
+    assert.equal(row.role, "backend");
+    // the file, not a cache: quoted because `: ` would make it invalid YAML
+    const text = readFileSync(join(box.root, "plus.yml"), "utf8");
+    assert.ok(text.includes(`duty: ${JSON.stringify(duty)}`), text);
+    assert.equal(box.pp(["duty", "ja"]).text.trim(), `ja  ${duty}`);
+    assert.equal(box.pp(["duty", "ja", "--json"]).text.trim(), JSON.stringify({ name: "ja", duty }));
+    // nothing to write and no value to show is a usage error, not a silence
+    assert.equal(box.pp(["duty", "ja", "--clear"]).status, 0);
+    assert.equal(box.json(["status"]).sessions.find((session) => session.name === "ja").duty, null);
+    assert.equal(box.pp(["role", "ja", "bad!!"]).status, 2);
+    assert.equal(box.json(["status"]).sessions.find((session) => session.name === "ja").role, "backend");
+  } finally {
+    box.stop();
+  }
+});
+
 test("status --json: one row per session, plus the drift block", () => {
   const box = sandbox();
   try {
@@ -104,6 +128,7 @@ test("status --json: one row per session, plus the drift block", () => {
       index: "number",
       name: "string",
       role: "string|null",
+      duty: "string|null",
       node: "string",
       tmux: "string",
       todos: "number",

@@ -26,6 +26,7 @@ const SESSION_KEYS = new Set([
   "restart",
   "node",
   "role",
+  "duty",
 ]);
 
 /** Compose-style restart policies: when is this session brought back up? */
@@ -290,6 +291,7 @@ function normalizeSession(raw, defaults, index, configPath) {
       Object.prototype.hasOwnProperty.call(session, "role") ? session.role : defaults.role,
       where,
     ),
+    duty: dutyOf(session.duty, where),
     env: asStringMap(session.env, `${where}.env`),
     args: asTokens(session.args, `${where}.args`),
     log: session.log === true ? join(cwd, ".pi-plus.log") : session.log ? resolve(expandPath(String(session.log))) : null,
@@ -310,7 +312,7 @@ function isAbsolutePath(value) {
  * A session's role is a label for humans ("what is this one for?"), free text,
  * deliberately not wired into scheduling decisions.
  */
-function roleOf(value, where) {
+export function roleOf(value, where) {
   if (value === undefined || value === null || value === "") return null;
   const role = String(value).trim();
   if (role === "") return null;
@@ -319,6 +321,21 @@ function roleOf(value, where) {
     throw new ConfigError(`${where}.role "${role}" must be a short label (letters, digits, space, . _ -)`);
   }
   return role;
+}
+
+/**
+ * A session's duty is the one-line answer to "what is this agent accountable
+ * for?" — unlike role it is prose, so Chinese and punctuation are the point,
+ * not a mistake. One line and 200 characters keep it readable in `pp status`.
+ */
+export function dutyOf(value, where) {
+  if (value === undefined || value === null || value === "") return null;
+  const duty = String(value).trim();
+  if (duty === "") return null;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(duty)) throw new ConfigError(`${where}.duty must be a single line`);
+  if ([...duty].length > 200) throw new ConfigError(`${where}.duty must be 200 characters or fewer`);
+  return duty;
 }
 
 export function normalizeConfig(raw, { configPath = "<config>" } = {}) {
@@ -543,12 +560,14 @@ export function setSessionField(text, name, key, value) {
   } else if (at !== -1) {
     const leadIndent = pattern.exec(body[at])[1];
     const dash = /^(\s*)-\s*/.exec(body[at]);
-    body[at] = `${leadIndent}${dash ? "- " : ""}${key}: ${value}`;
+    // free text (a duty is prose) must not be written as an unquoted scalar:
+    // `duty: 负责 api: 值班` is invalid YAML for every parser but ours
+    body[at] = `${leadIndent}${dash ? "- " : ""}${key}: ${yamlScalar(value)}`;
   } else {
     // put it right after `name:` so the block reads in the usual order
     const nameAt = body.findIndex((line) => /^\s*(?:-\s*)?name\s*:/.test(line));
     const indent = " ".repeat(target.indent);
-    body.splice(nameAt === -1 ? body.length : nameAt + 1, 0, `${indent}${key}: ${value}`);
+    body.splice(nameAt === -1 ? body.length : nameAt + 1, 0, `${indent}${key}: ${yamlScalar(value)}`);
   }
   const next = [...lines.slice(0, target.start), ...body, ...lines.slice(target.end)];
   return `${next.join("\n").replace(/\n*$/, "")}\n`;
@@ -561,6 +580,7 @@ export function renderSessionEntry(session) {
     `    cwd: ${session.cwd}`,
     session.node ? `    node: ${session.node}` : null,
     session.role ? `    role: ${session.role}` : null,
+    session.duty ? `    duty: ${yamlScalar(session.duty)}` : null,
     session.agent ? `    agent: ${session.agent}` : null,
     // "no" is a YAML boolean, so the one policy that collides gets quotes
     `    restart: ${(session.restart ?? "unless-stopped") === "no" ? '"no"' : (session.restart ?? "unless-stopped")}`,
