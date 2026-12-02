@@ -7184,6 +7184,16 @@ async function cmdCronAdd(config, options, ui) {
   if (session === ALL_SESSIONS) {
     ui.info(ui.paint("dim", `every session running at that moment gets it; a busy agent is skipped and retried on the next tick`));
   }
+  // a schedule nobody fires is a promise nobody keeps: say it where it is made,
+  // not when the job is already overdue (a heartbeat job never gets that far)
+  try {
+    const tick = crondState();
+    if (!tick.installed) {
+      ui.warn(`no tick is installed on this machine, so this job will never fire: pp cron install${tick.error ? ` (${tick.error})` : ""}`);
+    }
+  } catch {
+    // asking the scheduler is a courtesy, not a reason for `cron add` to fail
+  }
   refreshCronLog(options, ui);
 }
 
