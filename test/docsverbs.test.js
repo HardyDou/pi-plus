@@ -9,9 +9,6 @@ const ROOT = new URL("..", import.meta.url).pathname;
 const PROSE = new Set(
   "can cannot could does will installed opens reads remembers saw swallows uses watches drives chmod cli pif a to knows script crontab".split(" "),
 );
-// Real commands that `pp help` does not list: `pp validate` is dispatched at
-// src/commands.js:8348 but has no help page, so it cannot be found in COMMANDS.
-const UNDOCUMENTED = new Set(["validate"]);
 // `pp` written right before a filename or a package name, not a verb.
 const NOT_A_VERB = new Set(["js", "yml", "yaml", "md", "sh", "bash", "zsh", "json", "log", "txt"]);
 
@@ -33,7 +30,7 @@ function verbs() {
 function offendersIn(text, known, label, into = []) {
   for (const match of text.matchAll(/\bpp ([a-z][a-z0-9-]*)\b/g)) {
     const verb = match[1];
-    if (known.has(verb) || PROSE.has(verb) || NOT_A_VERB.has(verb) || UNDOCUMENTED.has(verb)) continue;
+    if (known.has(verb) || PROSE.has(verb) || NOT_A_VERB.has(verb)) continue;
     into.push(`${label}: pp ${verb}`);
   }
   return into;

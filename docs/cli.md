@@ -184,6 +184,24 @@ pp ls --live                # 连"没有任何会话写在配置里"的机器也
 `--json` 里同一份信息是 `drift.reasons: [{ why, count }]`，顺序同上；远程会话的 `cwd` 不在这里判断
 （只在那台机器上存在），归到 `not started`，要看真因用 `pp doctor --brief --remote`。
 
+### `pp validate`：改完配置先跑这个
+
+`pp validate` 只做文件检查：每个会话的 `cwd` 在不在、`agent` 找不找得到、日志路径写不写得进去、
+两个会话是不是抢同一个 remote-pi 名字、`role` 是不是只差大小写。`--remote` 会真的去问每台机器
+（每节点一次 ssh）；`--brief` 只打一行给脚本；`--json` 给 `{ok, problems, notes, config}`。
+
+退出码就是答案：0 全好，1 有问题，所以 `pp validate --brief || alert` 一行就能接进 CI。
+
+```bash
+$ pp validate --remote
+config /home/user/.pi/plus.yml  9 session(s)
+...
+ok config looks usable
+```
+
+和 `pp doctor` 的分工：doctor 查**环境**（tmux、pi、自启单元、remote-pi 插件），validate 查**文件**——
+刚改的那几行，在它变成凌晨三点的惊喜之前。
+
 ### `pp doctor --nodes` 的 `CONFIG` 列
 
 `3/4` = 你为这台机器列了 4 个会话、3 个在跑；`+1` = 它上面还有一个没写进配置的会话。

@@ -544,6 +544,7 @@ pp tui --static               面板只在按键时重画（慢链路/ssh）
 
 # 看
 pp status [name|#...]         状态表，第一列是 # 序号（--json、--watch、--started、--role、--sort、--node）
+pp validate                   检查配置文件里每个会话真能跑起来（cwd、agent、日志；--remote、--brief、--json）
 pp logs <name|#> [-n 200]     打印滚动输出（-f 跟随，--grep/--context、--stamp、--save）
 pp tui                        一块屏管所有会话和待办（Enter 进入、pp back 回来）
 
