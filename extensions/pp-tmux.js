@@ -77,7 +77,11 @@ function toRows(output) {
 }
 
 async function currentSession() {
-  return (await tmux(["display-message", "-p", "#S"])).trim();
+  // Without -t, tmux answers for the most recently active client — another
+  // session once the user has switched away, and then no client matches this
+  // one and `/pp-ls` refuses to switch.
+  const target = process.env.TMUX_PANE ? ["-t", process.env.TMUX_PANE] : [];
+  return (await tmux(["display-message", "-p", ...target, "#S"])).trim();
 }
 
 async function readSessions() {
