@@ -33,4 +33,6 @@
 - `test/docsverbs.test.js` 扩到扫描 `src/**/*.js` 的字符串字面量，杀掉"建议用户运行已删除命令"的整类问题。`59fc136` `9cbcee1`
 - `pp cron add` 在没有 tick 的机器上会警告"这条任务永远不会被触发"。`3bc9442`
 - 配置写入守卫：一次写入丢掉一个没被点名的会话时回滚并报错；`pp rename` 补上审计；`test/auditpath.test.js` 断言配置只有一个写入路径。`1cb6b49` `a927ed9`
+- `/pp-ls` 里"cannot switch: the attached client is on another session — attach first"：`currentSession()` 调 tmux 时没带 `-t`，tmux 会回答"最近活跃的那个 client"所在的会话；用户把终端切到别的会话后，`pp` 在会话 X 里问到的却是另一个会话，`pickClient` 找不到 X 的 client，于是拒绝切换并提示去 attach 一个错的会话名。现在和其他地方一样用 `$TMUX_PANE` 定位自己的窗格。`04442ff`
+- 另注：pi 升级会把扩展重新装成 npm 上的 0.86.13（乱码的旧副本），本地 0.86.14 需重新同步，发布后不再出现。
 - `pp rm` 删掉的会话在审计里留下回家的路：`detail` 追加 `resume: <name>=<pi_session>`，输出里也给出 `pp new <name> --save` + `pp bind <name> --id <id>`。此前删掉条目就只剩 pi 自己的会话文件，而 id 只存在于被删的那一行里。

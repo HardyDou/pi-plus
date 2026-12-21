@@ -152,6 +152,7 @@ gh release create v$(node -p "require('./package.json').version") --generate-not
 | `c9bd454` | `pp rm` 把 `resume:` 留在输出和审计里 |
 | `28f226d` | `pp rm` 文档：提问是唯一检查，配置写入不备份 |
 | `4e9330c` | `CHANGELOG.md` 不再写死提交条数 |
+| `04442ff` | `/pp-ls` 用 `$TMUX_PANE` 定位自己的会话（"attached client is on another session"） |
 
 上面这张表本身落仓的那一笔不列在内——哈希由内容决定，一改就变，写不进去；以 `git log` 为准。
 
