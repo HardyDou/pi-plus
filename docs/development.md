@@ -125,6 +125,7 @@ gh release create v$(node -p "require('./package.json').version") --generate-not
 - token 需要 `Read and write` + **`bypass 2fa`**，否则 `E403 Two-factor authentication or granular access token with bypass 2fa enabled is required`
 - 带 `bypass_2fa` 的 token **不能** `npm unpublish`（403），发布前测干净
 - `0.0.0-stage` 这类占位版本是 npm 的 staged publishing 产物，正常现象
+- `npm publish` 现在是异步的：CLI 返回 `+ pi-farm@x.y.z` 和 "Your package is being processed"，registry 约 20 秒后才出现新版本；期间再发一次会 `E409 Cannot publish over previously staged version`，轮询 `https://registry.npmjs.org/pi-farm` 等它出现即可，不要重复发
 
 发布只改了名字/描述时，GitHub 上的 release notes 记得改成给用户看的话，别留默认 commit 列表。
 
@@ -132,7 +133,7 @@ gh release create v$(node -p "require('./package.json').version") --generate-not
 
 版本号发出去之前，"它包含哪些提交"没有对外承诺，所以不要为了好看多 bump 一个：改版本那一条提交之后又合入的改动，要么当次 bump，要么在 `CHANGELOG.md` 里写明归入哪个未发布版本——否则下一个人看到版本号后面还挂着几个提交，会以为它们没进去。
 
-`CHANGELOG.md` 是每个版本改了什么、哪一条严重的唯一台账（`0.86.14` 目前仍未发布）。发布前不再 bump；发布后又合入新改动，才 bump 到 `0.86.15`。
+`CHANGELOG.md` 是每个版本改了什么、哪一条严重的唯一台账（`0.86.14` 已于 2026-12-21 发布到 npm）。0.86.14 已发布；之后再合入改动就 bump 到 `0.86.15`。
 
 "这个版本包含哪些提交"的权威答案是命令，不是这里：`git log --oneline d25d097..HEAD`。**不要在文档里写死条数**——写下的那一刻就少一条。下面这份清单只是让人不必跑命令也能看见边界，新提交**往后追加**，不改上面已经写下的行（改了就等于换了历史）：
 
