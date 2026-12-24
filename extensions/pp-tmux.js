@@ -8,6 +8,7 @@
  *   /pp-peek [name] [-n N]  last N lines of another session's pane (default 30)
  *   /pp-back                back to the `pp tui` panel you came from (no detach)
  *   /pp-todo                what is waiting for a decision, jump into it
+ *   /pp-renew [name]        rotate a session onto a fresh pi conversation
  *
  * Plus one model-facing tool, `schedule`: it lets the agent queue a prompt to be
  * typed into a session later ("tomorrow at 9, tell me about the build"), which
@@ -15,7 +16,7 @@
  *
  * Install with `pi install npm:pi-farm`, or try it once with `pi -e npm:pi-farm`.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -407,6 +408,45 @@ export default function ppTmux(pi) {
       const captured = await tmux(["capture-pane", "-p", "-J", "-t", `=${target}:`, "-S", `-${parsed.lines}`]);
       const text = trimCapture(captured, parsed.lines);
       report(ctx, `pp peek — ${target} (last ${parsed.lines} lines)`, text === "" ? "(pane is empty)" : text);
+    },
+  });
+
+  command("pp-renew", {
+    description: "Rotate this (or another) tmux session onto a fresh pi conversation",
+    getArgumentCompletions: sessionCompletions,
+    handler: async (args, ctx) => {
+      const query = String(args ?? "").trim();
+      let target;
+      if (query) {
+        const sessions = await readSessions();
+        const resolved = matchSessionName(sessions.map((session) => session.name), query);
+        if (resolved.error) {
+          ctx.ui.notify(resolved.error, "error");
+          return;
+        }
+        target = resolved.name;
+      } else {
+        target = await currentSession();
+      }
+      const current = await currentSession().catch(() => null);
+      if (target === current) {
+        // Starting `pp renew` as a normal child would die with this pane when
+        // the session is restarted, halfway through the operation. Detach it
+        // so the restart completes without the old pi process.
+        const child = spawn(process.execPath, [cliPath, "renew", target, "--force", "--yes"], {
+          detached: true,
+          stdio: "ignore",
+        });
+        child.unref();
+        ctx.ui.notify(`renewing ${target} — this session restarts on a fresh pi conversation`, "info");
+        return;
+      }
+      try {
+        const { stdout, stderr } = await execFileAsync(process.execPath, [cliPath, "renew", target], { maxBuffer: 1 << 20 });
+        report(ctx, `pp renew — ${target}`, `${stdout}${stderr}`.trim() || "(done)");
+      } catch (error) {
+        ctx.ui.notify(String(error?.stderr ?? "").trim() || error?.message || String(error), "error");
+      }
     },
   });
 

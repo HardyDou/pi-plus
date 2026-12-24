@@ -1299,7 +1299,7 @@ check "npm pack contents"        0 'bin/pp.js'             bash -c "cd $ROOT && 
 check "install.sh syntax"        0 ''                           bash -n "$ROOT/install.sh"
 check "extension ships in the package" 0 'extensions/pp-tmux.js' bash -c "cd $ROOT && npm pack --dry-run 2>&1 | grep extensions/pp-tmux.js"
 check "package declares the pi manifest" 0 'pp-tmux.js'         bash -c "cd $ROOT && node -p \"JSON.stringify(require('./package.json').pi)\""
-check "extension exposes the seven commands" 0 '^7$'         bash -c "cd $ROOT && grep -c 'command(\"pp-' extensions/pp-tmux.js"
+check "extension exposes the eight commands" 0 '^8$'         bash -c "cd $ROOT && grep -c 'command(\"pp-' extensions/pp-tmux.js"
 check "extension records todos from pi events" 0 '^2$'        bash -c "cd $ROOT && grep -c 'agent_settled' extensions/pp-tmux.js"
 check "extension registers the todo tool" 0 '^1$'        bash -c "cd $ROOT && grep -c 'name: \"todo\"' extensions/pp-tmux.js"
 

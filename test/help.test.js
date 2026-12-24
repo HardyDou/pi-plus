@@ -11,6 +11,7 @@ const CANONICAL = [
   "restart",
   "adopt",
   "bind",
+  "renew",
   "file",
   "upload",
   "clip",

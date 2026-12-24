@@ -600,6 +600,19 @@ then: pp bind bh-system-01 --id <id>
 | `--id <session-id>` | 钉这个对话，而不是最新的那个 |
 | `--dry-run` | 只打印将要写入的内容 |
 
+### `pp renew <会话>`
+
+换一个新的 pi session id：生成 UUID 写进 `pi_session:`，正在运行的会话随即重启到新 id；没在跑的会话只改配置，下次 `pp up` 或开机自启直接打开新对话。旧对话文件保留在磁盘上，想回去就 `pp bind <会话> --id <旧id>`。
+
+```
+$ pp renew api
+api → 4f2c1d6a-9b3e-4c0a-8f1b-2d7e6a9c1b3f  (was 01a1e833-6bdc-7139-abc2-bdb6706d849d)
+...
+old conversation kept on disk — way back: pp bind api --id 01a1e833-6bdc-7139-abc2-bdb6706d849d
+```
+
+正在跑一轮的会话默认拒绝（等它跑完，或 `--force`）；正在维护的 drained 机器要 `--yes`，guarded 机器要 `--force`。`--dry-run` 只打印将写入的新 id，`--json` 输出 `{ session, old, new, running, restarted, started, skipped, failures }`。
+
 ### `pp restart [name|#...]`
 
 先 `down` 再 `up`，遵守 `restart` 策略：`restart: no` 的会话不参与裸 `restart`。

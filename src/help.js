@@ -549,6 +549,28 @@ export const COMMANDS = [
     see: ["status", "restart", "up", "adopt"],
   },
   {
+    name: "renew",
+    summary: "Rotate a session to a fresh pi conversation",
+    usage: "pp renew <name|#> [--force] [--yes] [--dry-run]",
+    details: [
+      "Writes a fresh pi session id to `pi_session:` in the config, replacing the",
+      "old one. If the session is running it is restarted onto the new id; if it",
+      "is not running, the next `pp up` or reboot opens the new id. The old",
+      "conversation file stays on disk and can be bound back with `pp bind`.",
+      "",
+      "A running session that is mid-turn is refused unless `--force` is given;",
+      "a drained machine needs `--yes` (and a guarded machine `--force`).",
+    ].join("\n"),
+    options: [
+      "--force          restart even if mid-turn or on a guarded machine",
+      "--yes            renew a running session on a drained machine",
+      "--dry-run        print the new id without writing or restarting",
+      "--json           JSON output",
+    ],
+    examples: ["pp renew api", "pp renew 3 --dry-run", "pp renew docs --force"],
+    see: ["bind", "restart", "up"],
+  },
+  {
     name: "adopt",
     summary: "Take running sessions that are not in the config and write them down",
     usage: "pp adopt [name|#...] [--all] [options]",

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { configChanges, sessionNames } from "./configdiff.js";
 import { basename, dirname, join } from "node:path";
@@ -6689,6 +6690,128 @@ export function cmdBind(config, options, ui) {
   ui.info(ui.paint("dim", `next restart returns to this conversation: pp restart ${session.name}`));
 }
 
+/**
+ * `pp renew <name|#>` — rotate one session onto a fresh pi conversation.
+ * The new id is written to the config first, so the restart and every start
+ * after it reopen the new conversation; the old one stays on disk.
+ */
+export async function cmdRenew(config, options, ui) {
+  const names = options.names ?? [];
+  if (names.length !== 1) {
+    ui.error("give one session: pp renew <name|#>");
+    process.exitCode = 2;
+    return;
+  }
+  const [session] = selectSessions(config, [names[0]], ui, { options });
+  if (!session) return;
+  if (!session.pi) {
+    ui.error(`${session.name} does not run pi — there is no pi conversation to renew`);
+    process.exitCode = 2;
+    return;
+  }
+  let tmux = null;
+  let running = false;
+  try {
+    tmux = makeTmux(config, options, session);
+    running = tmux.sessionExists(session.tmuxName);
+  } catch {
+    running = false;
+  }
+  if (running && !options.force) {
+    if (drainOf(config, session) && !options.yes) {
+      ui.error(`${session.tmuxName} runs on a drained machine (${session.node}) — maintenance window: add --yes to renew it anyway`);
+      process.exitCode = 2;
+      return;
+    }
+    if (guardOf(config, session)) {
+      ui.error(`${session.tmuxName} runs on a guarded machine — add --force to renew it`);
+      process.exitCode = 2;
+      return;
+    }
+    let busy = false;
+    try {
+      busy = tmux.isAgentBusy(session.tmuxName);
+    } catch {
+      busy = false;
+    }
+    if (busy) {
+      ui.error(`${session.name} is mid-turn — wait for it to finish, or: pp renew ${session.name} --force`);
+      process.exitCode = 2;
+      return;
+    }
+  }
+  const newId = randomUUID();
+  const old = session.piSession ?? null;
+  if (options.dryRun) {
+    if (ui.json) {
+      ui.out(JSON.stringify({ session: session.name, old, new: newId, running, dryRun: true }, null, 2));
+    } else {
+      ui.out(
+        ui.paint(
+          "dim",
+          `[dry-run] would write pi_session: ${newId} to ${config.path}${running ? ` and restart ${session.tmuxName}` : ""}`,
+        ),
+      );
+    }
+    return;
+  }
+  auditedWrite({ config, action: "config.changed", target: session.name }, () =>
+    setSessionFieldInFile(config.path, session.name, "pi_session", newId),
+  );
+  const updated = loadConfig({ configPath: config.path, cwd: process.cwd() });
+  const hint = old ? `old conversation kept on disk — way back: pp bind ${session.name} --id ${old}` : null;
+  if (!running) {
+    if (ui.json) {
+      ui.out(JSON.stringify({ session: session.name, old, new: newId, running: false, restarted: false }, null, 2));
+    } else {
+      ui.info(`${ui.paint("bold", session.name)} → ${ui.paint("bold", newId)}${old ? ui.paint("dim", `  (was ${old})`) : ""}`);
+      ui.info(ui.paint("dim", `not running — next start opens this conversation: pp up ${session.name}`));
+      if (hint) ui.info(ui.paint("dim", hint));
+    }
+    return;
+  }
+  if (ui.json) {
+    let up = null;
+    const capture = {
+      ...ui,
+      json: true,
+      quiet: true,
+      out: (line = "") => {
+        try {
+          const parsed = JSON.parse(line);
+          if (parsed && typeof parsed === "object") up = parsed;
+        } catch {
+          // ignore non-JSON lines from nested commands
+        }
+      },
+      info: () => {},
+      warn: (line) => ui.warn(line),
+      error: (line) => ui.error(line),
+    };
+    await cmdRestart(updated, { ...options, names: [session.name], force: true }, capture);
+    ui.out(
+      JSON.stringify(
+        {
+          session: session.name,
+          old,
+          new: newId,
+          running: true,
+          restarted: true,
+          started: up?.started ?? 0,
+          skipped: up?.skipped ?? 0,
+          failures: up?.failures ?? [],
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  ui.info(`${ui.paint("bold", session.name)} → ${ui.paint("bold", newId)}${old ? ui.paint("dim", `  (was ${old})`) : ""}`);
+  await cmdRestart(updated, { ...options, names: [session.name], force: true }, ui);
+  if (hint) ui.info(ui.paint("dim", hint));
+}
+
 
 /**
  * `pp role <name|#> [label]` and `pp duty <name|#> [text]` -- one field of one
@@ -8123,6 +8246,10 @@ export async function runCommand(command, options) {
     case "bind": {
       const config = requireConfig(options, ui);
       return cmdBind(config, options, ui);
+    }
+    case "renew": {
+      const config = requireConfig(options, ui);
+      return cmdRenew(config, options, ui);
     }
     case "down":
     case "stop": {

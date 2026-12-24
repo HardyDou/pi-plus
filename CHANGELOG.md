@@ -6,6 +6,18 @@
 
 发布说明只在这里写：早前随 0.86.14 起草的 `/tmp/pp/release-0.86.14.md` 已并入本文件并删除——同时存在两份时，活着的那份才会被人改，而 `/tmp` 里的那份重启就没了。
 
+## 0.86.15（2026-12-24 已发布）
+
+### 新功能 — `pp renew` / `/pp-renew`：把会话换到一个新的 pi 对话
+
+此前 `pi_session` 一旦绑定就永远续接同一个对话，想换只能手改配置。现在：
+
+- `pp renew <name|#>` 生成新的 UUID 写进 `pi_session:`，其他字段原样保留。正在运行的会话随即重启并带上 `--session-id <新id>`；没在跑的只改绑定，下次 `pp up` 或开机自启打开新对话，之后每次重启都续接新 id。
+- 旧对话文件留在磁盘上不删除，命令会输出 `pp bind <name> --id <旧id>` 方便找回。
+- 正在跑一轮的会话默认拒绝，`--force` 覆盖；drained 机器需要 `--yes`，guarded 机器需要 `--force`。`--dry-run` 只打印新 id，`--json` 输出 `session`、`old`、`new`、`running`、`restarted`、`started`、`skipped`、`failures`。
+- `/pp-renew [会话]` 在 pi 里同样可用。不带参数针对当前会话时，用 detached 后台进程执行，避免重启把 `pp` 本身半途杀掉；指定其他会话时同步执行并输出结果。
+- 文档补在 `README.md`、`docs/cli.md`、`docs/extension.md`，测试见 `test/renew.test.js`（dry-run、配置轮换、运行中重启到新 id、非 pi 会话拒绝）。
+
 ## 0.86.14（2026-12-21 已发布）
 
 `d25d097`（版本号）加它之后的全部提交，以 `git log --oneline d25d097..HEAD` 为准（不再写死条数——写下的那一刻就少一条）。

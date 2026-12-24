@@ -14,7 +14,7 @@ pi remove npm:pi-farm           # 卸载
 ```
 
 装好后在 pi 里执行 `/reload`，`/` 菜单里就会出现 `pp-ls`、`pp-sw`、`pp-quit`、
-`pp-status`、`pp-peek`。启动横幅的 `[Extensions]` 一节里能看到 `pp-tmux.js`。
+`pp-status`、`pp-peek`、`pp-renew`。启动横幅的 `[Extensions]` 一节里能看到 `pp-tmux.js`。
 
 只在 **pi 跑在 tmux 里** 时可用：扩展靠 `$TMUX` 定位服务器和会话，不在 tmux 里会报
 `not running inside tmux (TMUX is unset)`。
@@ -29,6 +29,7 @@ pi remove npm:pi-farm           # 卸载
 | `/pp-status` | `Ctrl-b i` 的加强版 | 会话 / 窗口 / pane / cwd / 已连接 client 数 / socket / pi 会话 id 与文件 / remote-pi 名字 / pp 版本 |
 | `/pp-peek [会话] [-n N]` | `Ctrl-b w` 的只读版 | 打印另一个会话最近 N 行输出（默认 30），不切换 |
 | `/pp-todo` | 无 | 列出「等你决策」的待办，选中即切到那个会话（等于 `pp todo` + 切换） |
+| `/pp-renew [会话]` | 无 | 把一个会话换成新的 pi 对话（默认当前会话）；当前会话以 detached 进程执行，重启不会半途杀掉 `pp` |
 
 `/pp-sw` 和 `/pp-peek` 带参数补全：输入 `/pp-sw ` 后按 Tab，会列出会话名并标注当前会话。
 `/pp-peek` 省略会话名时看自己这个会话。

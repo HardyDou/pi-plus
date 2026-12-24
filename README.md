@@ -199,6 +199,7 @@ pi -e npm:pi-farm          # 只想这次带着它
 | `/pp-quit` | `Ctrl-b d` | 离开这个会话：面板还在就回面板，否则断开终端（会话和 pi 继续跑） |
 | `/pp-status` | — | 当前会话/窗口/pane/cwd/pi 会话 id/remote-pi 名字/pp 版本 |
 | `/pp-peek [会话] [-n N]` | — | 看另一个会话最近 N 行输出，不切换 |
+| `/pp-renew [会话]` | — | 把会话换成新的 pi 对话（默认当前会话；不在当前会话时正常输出，当前会话时后台执行后重启） |
 
 细节与排障见 [docs/extension.md](docs/extension.md)：
 
@@ -536,6 +537,7 @@ pp duty <name|#> [文本]       读/写"这条会话欠什么"：一行散文，
 pp fleet                      所有机器上正在跑的会话（现查，不缓存）
 pp sync                       把每台机器的会话拉进本地缓存（pp ls 读它，秒回）
 pp bind <name>                把会话钉在一个 pi 对话上（否则每次重启都是新对话）
+pp renew <name>               换一个新的 pi session id：写入配置并重启，旧对话留在磁盘上（--dry-run、--force）
 pp file <name> "<path>"       把文件送到会话所在的机器，并把那边的路径键入会话
 pp upload <file>              把文件传到配置里的图床，打印 URL
 pp paste <name>               把剪贴板里那个文件送过去（Finder 复制 → 一条命令 → 已送达）
@@ -736,7 +738,7 @@ remote-pi mode: `config` (default, writes `<cwd>/.pi/remote-pi/config.json`),
 `pp send --role pm "standup"`, `pp cron add --role qa --every 1h "…"`.
 
 Inside pi, the bundled extension adds `/pp-ls`, `/pp-sw <session>`, `/pp-quit`,
-`/pp-status`, `/pp-peek [session] [-n N]`, `/pp-todo` and `/pp-back`
+`/pp-status`, `/pp-peek [session] [-n N]`, `/pp-todo`, `/pp-renew [session]` and `/pp-back`
 (install with `pi install npm:pi-farm`; upgrade with
 `npm install --prefix ~/.pi/agent/npm pi-farm@latest`).
 
